@@ -25,7 +25,8 @@ from routers import (
     orders_router, support_router, payments_router, media_router,
     admin_router, settings_router, banners_router, coupons_router,
     wishlist_router, reviews_router, collections_router, shipping_router,
-    uploads_router, invoices_router, backup_router, telegram_router
+    uploads_router, invoices_router, backup_router, telegram_router,
+    admin_insights_router
 )
 
 # Import router init functions
@@ -36,6 +37,7 @@ from routers import invoices, backup, ticker, astro, ai_tools, seo
 from routers import telegram as telegram_module
 from routers import banners  # unified banner router (see routers/banners.py)
 from routers import usp  # USP strip router (static trust-signal items)
+from routers import admin_insights  # AI-powered insights panel for Admin Dashboard
 
 # ==================== SETUP ====================
 
@@ -192,6 +194,9 @@ def initialize_routers():
     # USP strip router (static trust-signal items beneath the hero)
     usp.init_router(require_admin)
 
+    # Admin AI Insights (Gemini-powered brief, actions, festival calendar)
+    admin_insights.init_router(db, require_admin)
+
 # ==================== CREATE APP ====================
 
 app = FastAPI(
@@ -229,6 +234,7 @@ app.include_router(ai_tools.router, prefix="/api")
 app.include_router(seo.router, prefix="/api")
 app.include_router(telegram_router, prefix="/api")
 app.include_router(usp.router, prefix="/api")
+app.include_router(admin_insights_router, prefix="/api")
 
 # CORS middleware
 # CORS lockdown — the backend REFUSES to boot when CORS_ORIGINS is unset,

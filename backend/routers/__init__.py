@@ -21,6 +21,7 @@ from .uploads import router as uploads_router
 from .invoices import router as invoices_router
 from .backup import router as backup_router
 from .telegram import router as telegram_router
+from .admin_insights import router as admin_insights_router
 
 __all__ = [
     "auth_router",
@@ -42,5 +43,6 @@ __all__ = [
     "uploads_router",
     "invoices_router",
     "backup_router",
-    "telegram_router"
+    "telegram_router",
+    "admin_insights_router"
 ]

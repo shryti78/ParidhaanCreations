@@ -8,6 +8,7 @@ import BannerManagement from "../components/admin/BannerManagement";
 import USPManagement from "../components/admin/USPManagement";
 import MusicManagement from "../components/admin/MusicManagement";
 import InstagramManagement from "../components/admin/InstagramManagement";
+import AdminInsightsAI from "../components/admin/AdminInsightsAI";
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState("analytics");
@@ -1389,6 +1390,9 @@ export default function AdminDashboard() {
 
         {activeTab === "insights" && customerInsights && (
           <div className="space-y-8">
+            {/* AI-powered Insights Panel (Phase 1) */}
+            <AdminInsightsAI />
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               <div className="bg-white border border-border/40 p-6">
                 <p className="text-3xl font-bold mb-2">{customerInsights?.total_customers || 0}</p>

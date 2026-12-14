@@ -16,6 +16,7 @@ Register in server.py (pattern matches other routers):
 from __future__ import annotations
 
 import os
+import logging
 from datetime import datetime, timedelta, date as date_cls
 from typing import Any, Optional, List
 
@@ -113,57 +114,35 @@ class AiSummaryResponse(BaseModel):
     upcoming_festivals: List[FestivalItem]
 
 
-# ========== Festival calendar (next 90 days, major Hindu festivals) ==========
-FESTIVAL_CALENDAR = [
-    # 2026
-    {"name": "Mokshada Ekadashi", "name_hi": "मोक्षदा एकादशी",
-     "date": "2026-12-14", "icon": "🌿",
-     "suggested_products": ["Tulsi mala", "Geeta cover", "Yantra"],
-     "demand_multiplier": "4x demand"},
-    {"name": "Dhanu Sankranti", "name_hi": "धनु संक्रांति",
-     "date": "2026-12-15", "icon": "☀️",
-     "suggested_products": ["Donation items", "Pooja thali"]},
-    {"name": "Saphala Ekadashi", "name_hi": "सफला एकादशी",
-     "date": "2026-12-29", "icon": "🪷",
-     "suggested_products": ["Tulsi items", "Pooja essentials"]},
-    # 2027
-    {"name": "Makar Sankranti", "name_hi": "मकर संक्रांति",
-     "date": "2027-01-14", "icon": "🪔",
-     "suggested_products": ["Sun dev idol", "Til gud", "Patang"]},
-    {"name": "Vasant Panchami", "name_hi": "वसंत पंचमी",
-     "date": "2027-01-23", "icon": "📿",
-     "suggested_products": ["Saraswati idol", "Yellow poshaks", "Books"]},
-    {"name": "Maha Shivratri", "name_hi": "महाशिवरात्री",
-     "date": "2027-02-25", "icon": "🕉️",
-     "suggested_products": ["Shivling", "Rudraksha", "Bel patra"]},
-    {"name": "Holi", "name_hi": "होली",
-     "date": "2027-03-13", "icon": "🎨",
-     "suggested_products": ["Krishna poshak", "Gulal"]},
-    {"name": "Ram Navami", "name_hi": "राम नवमी",
-     "date": "2027-04-15", "icon": "🏹",
-     "suggested_products": ["Ram idol", "Hanuman chalisa"]},
-]
+# ========== Festival calendar ==========
+# Dates are no longer hand-typed. festival_service computes Ekadashis
+# astronomically (Swiss Ephemeris) and sources major named festivals from a
+# verified Drik Panchang table — see backend/festival_service.py. The old
+# hardcoded FESTIVAL_CALENDAR here had 7 of 8 dates wrong (it claimed
+# "Mokshada Ekadashi — Today" on 14 Dec when it was actually 20 Dec).
+import festival_service
+
+logger = logging.getLogger("admin_insights")
 
 
 def _calculate_upcoming_festivals(days_ahead: int = 90) -> List[FestivalItem]:
-    today = date_cls.today()
+    try:
+        computed = festival_service.compute_festivals(days_ahead=days_ahead)
+    except Exception as e:
+        logger.warning("festival_service failed: %s", e)
+        return []
     out: List[FestivalItem] = []
-    for fest in FESTIVAL_CALENDAR:
-        fest_date = datetime.strptime(fest["date"], "%Y-%m-%d").date()
-        delta = (fest_date - today).days
-        if delta < 0 or delta > days_ahead:
-            continue
+    for f in computed:
         out.append(FestivalItem(
-            name=fest["name"],
-            name_hi=fest["name_hi"],
-            icon=fest["icon"],
-            date_iso=fest["date"],
-            date_display=fest_date.strftime("%a, %d %b"),
-            days_away=delta,
-            suggested_products=fest["suggested_products"],
-            demand_multiplier=fest.get("demand_multiplier"),
+            name=f["name"],
+            name_hi=f["name_hi"],
+            icon=f["icon"],
+            date_iso=f["date_iso"],
+            date_display=f["date_display"],
+            days_away=f["days_away"],
+            suggested_products=f["suggested_products"],
+            demand_multiplier=f.get("demand_multiplier"),
         ))
-    out.sort(key=lambda f: f.days_away)
     return out
 
 

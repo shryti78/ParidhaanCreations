@@ -1248,7 +1248,7 @@ export default function AdminDashboard() {
             </div>
 
             {lowStockProducts.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 p-6">
+              <div id="low-stock-alert" className="bg-amber-50 border border-amber-200 p-6 scroll-mt-24">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center space-x-3">
                     <AlertTriangle className="w-6 h-6 text-amber-600" />
@@ -1390,8 +1390,8 @@ export default function AdminDashboard() {
 
         {activeTab === "insights" && customerInsights && (
           <div className="space-y-8">
-            {/* AI-powered Insights Panel (Phase 1) */}
-            <AdminInsightsAI />
+            {/* AI-powered Insights Panel (Phase 1 + action wiring) */}
+            <AdminInsightsAI onNavigate={setActiveTab} />
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               <div className="bg-white border border-border/40 p-6">

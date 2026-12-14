@@ -351,7 +351,7 @@ def _fallback_brief(ctx: dict) -> str:
         urgent = f"<strong>{ctx['low_stock_count']} products</strong> running low on stock — {items}. Restock jaldi karo."
     elif ctx["abandoned_carts_count"]:
         urgent = (f"<strong>{ctx['abandoned_carts_count']} abandoned carts</strong> worth "
-                  f"₹{ctx['abandoned_carts_value']:,.0f} — WhatsApp reminder bhejo.")
+                  f"₹{ctx['abandoned_carts_value']:,.0f} — abandoned carts tab me jaake recover karo.")
 
     opp = "Koi upcoming festival nahi 30 din me — content calendar pe focus karo."
     if ctx["upcoming_festivals"]:
@@ -376,10 +376,9 @@ def _build_actions(ctx: dict) -> List[ActionCard]:
         cards.append(ActionCard(
             type="urgent", icon="shopping-cart",
             title=f"{ctx['abandoned_carts_count']} abandoned carts — ₹{ctx['abandoned_carts_value']:,.0f} potential",
-            description="Customers have left items in their cart. Send WhatsApp reminder with 10% discount code.",
-            primary_label="Send WhatsApp", primary_action="send_abandoned_wa",
-            secondary_label="Preview", secondary_action="preview_wa_message",
-            meta="Est. recovery: 35%",
+            description="Customers have left items in their cart in the last 24 hours. Review them and decide how to recover.",
+            primary_label="View Carts", primary_action="view_abandoned_carts",
+            meta="Last 24 hours",
         ))
 
     if ctx["low_stock_count"]:
@@ -388,7 +387,7 @@ def _build_actions(ctx: dict) -> List[ActionCard]:
             type="info", icon="package",
             title=f"{ctx['low_stock_count']} products low on stock",
             description=f"Items like {items} are running out. Contact suppliers or temporarily hide them.",
-            primary_label="Review inventory", primary_action="view_low_stock",
+            primary_label="Review Inventory", primary_action="view_low_stock",
         ))
 
     if ctx["upcoming_festivals"] and ctx["upcoming_festivals"][0].days_away <= 10:
@@ -396,10 +395,10 @@ def _build_actions(ctx: dict) -> List[ActionCard]:
         cards.append(ActionCard(
             type="success", icon="megaphone",
             title=f"{f.name} promo broadcast ready",
-            description=f"Festival in {f.days_away} days. Launch broadcast on Telegram channel + WhatsApp.",
+            description=f"Festival in {f.days_away} days. Launch a broadcast on your Telegram channel.",
             primary_label="Launch Broadcast", primary_action=f"launch_festival_promo:{f.name}",
             secondary_label="Edit copy", secondary_action="edit_broadcast_copy",
-            meta="Reaches Telegram subs + WhatsApp list",
+            meta="Reaches Telegram subscribers",
         ))
 
     return cards

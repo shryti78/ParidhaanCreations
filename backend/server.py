@@ -34,6 +34,7 @@ from routers import auth, products, categories, cart, orders, support
 from routers import payments, media, admin, settings, coupons
 from routers import wishlist, reviews, collections, shipping, uploads
 from routers import invoices, backup, ticker, astro, ai_tools, seo
+from routers import prerender  # crawler-friendly HTML for bots (SEO)
 from routers import telegram as telegram_module
 from routers import banners  # unified banner router (see routers/banners.py)
 from routers import usp  # USP strip router (static trust-signal items)
@@ -187,6 +188,7 @@ def initialize_routers():
     
     # SEO router
     seo.init_router(db)
+    prerender.init_router(db)
 
     # Telegram internal router (service-to-service with the Telegram bot worker)
     telegram_module.init_router(db)
@@ -232,6 +234,7 @@ app.include_router(ticker.router, prefix="/api")
 app.include_router(astro.router, prefix="/api")
 app.include_router(ai_tools.router, prefix="/api")
 app.include_router(seo.router, prefix="/api")
+app.include_router(prerender.router, prefix="/api")
 app.include_router(telegram_router, prefix="/api")
 app.include_router(usp.router, prefix="/api")
 app.include_router(admin_insights_router, prefix="/api")

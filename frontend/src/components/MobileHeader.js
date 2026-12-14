@@ -129,6 +129,7 @@ export default function MobileHeader() {
 
           <Link
             to="/my-orders"
+            rel="nofollow"
             aria-label={notifCount ? `${notifCount} new notifications` : "Notifications"}
             className="relative w-9 h-9 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors text-primary"
             data-testid="mobile-header-notifications"

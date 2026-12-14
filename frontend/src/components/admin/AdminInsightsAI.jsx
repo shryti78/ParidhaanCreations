@@ -191,7 +191,7 @@ const styles = `
 // -----------------------------------------------------------------------------
 // Component
 // -----------------------------------------------------------------------------
-export default function AdminInsightsAI() {
+export default function AdminInsightsAI({ onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -233,7 +233,7 @@ export default function AdminInsightsAI() {
         <div className="ai-ins-grid">
           <div className="ai-ins-main">
             <BriefCard data={data} onRefresh={() => load(true)} refreshing={refreshing} />
-            <ActionsCard actions={data.actions} />
+            <ActionsCard actions={data.actions} onNavigate={onNavigate} />
             <KpiTiles kpis={data.kpis} />
             <TopProducts products={data.top_products} />
           </div>
@@ -288,7 +288,7 @@ function BriefCard({ data, onRefresh, refreshing }) {
   );
 }
 
-function ActionsCard({ actions }) {
+function ActionsCard({ actions, onNavigate }) {
   if (!actions || actions.length === 0) {
     return (
       <div className="ai-ins-section">
@@ -314,11 +314,11 @@ function ActionsCard({ actions }) {
               <div className="ai-ins-action-title">{a.title}</div>
               <div className="ai-ins-action-desc">{a.description}</div>
               <div className="ai-ins-action-foot">
-                <button className="ai-ins-btn ai-ins-btn-primary" onClick={() => handleAction(a.primary_action)}>
+                <button className="ai-ins-btn ai-ins-btn-primary" onClick={() => handleAction(a.primary_action, onNavigate)}>
                   {a.primary_label}
                 </button>
                 {a.secondary_label && (
-                  <button className="ai-ins-btn ai-ins-btn-ghost" onClick={() => handleAction(a.secondary_action)}>
+                  <button className="ai-ins-btn ai-ins-btn-ghost" onClick={() => handleAction(a.secondary_action, onNavigate)}>
                     {a.secondary_label}
                   </button>
                 )}
@@ -442,9 +442,37 @@ function iconFor(name) {
   return map[name] || "✨";
 }
 
-function handleAction(actionId) {
-  // Phase 1: just log. Phase 2: wire real actions (send WhatsApp, launch broadcast, etc.)
+/**
+ * Handle action-card button clicks.
+ *
+ * Navigation actions switch the admin dashboard tab (and optionally scroll
+ * to a specific section after the tab re-renders). Everything else still
+ * logs + alerts until Phase 2+ wires real endpoints.
+ */
+function handleAction(actionId, onNavigate) {
   console.log("[AdminInsightsAI] action:", actionId);
-  // TODO: dispatch to /api/admin/insights/action endpoint
-  alert(`Action "${actionId}" will be wired in Phase 2`);
+
+  // --- Navigation actions ---
+  if (actionId === "view_low_stock") {
+    if (typeof onNavigate === "function") {
+      onNavigate("analytics");
+      // Scroll to the low-stock alert banner once the tab has rendered
+      setTimeout(() => {
+        const el = document.getElementById("low-stock-alert");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 150);
+    }
+    return;
+  }
+
+  if (actionId === "view_abandoned_carts") {
+    if (typeof onNavigate === "function") {
+      onNavigate("abandoned");
+    }
+    return;
+  }
+
+  // --- Not-yet-wired actions ---
+  // TODO: dispatch to /api/admin/insights/action endpoint in a later phase
+  alert(`Action "${actionId}" will be wired in a later phase`);
 }

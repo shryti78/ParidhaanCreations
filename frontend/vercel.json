@@ -3,6 +3,39 @@
     {
       "source": "/sitemap.xml",
       "destination": "https://api.paridhaancreations.xyz/api/sitemap.xml"
+    },
+    {
+      "source": "/products/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|bingbot|yandex|duckduckbot|baiduspider|slurp|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|petalbot|bingpreview).*"
+        }
+      ],
+      "destination": "https://api.paridhaancreations.xyz/api/prerender/products/:id"
+    },
+    {
+      "source": "/products",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|bingbot|yandex|duckduckbot|baiduspider|slurp|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|petalbot|bingpreview).*"
+        }
+      ],
+      "destination": "https://api.paridhaancreations.xyz/api/prerender/products"
+    },
+    {
+      "source": "/collection/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(googlebot|bingbot|yandex|duckduckbot|baiduspider|slurp|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|petalbot|bingpreview).*"
+        }
+      ],
+      "destination": "https://api.paridhaancreations.xyz/api/prerender/collection/:slug"
     }
   ],
   "headers": [

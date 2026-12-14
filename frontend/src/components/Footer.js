@@ -79,8 +79,14 @@ export default function Footer() {
             <ul className="space-y-2">
               <li><Link to="/" className="text-sm text-gray-300 hover:text-white transition-colors">Home</Link></li>
               <li><Link to="/products" className="text-sm text-gray-300 hover:text-white transition-colors">Products</Link></li>
-              <li><Link to="/cart" className="text-sm text-gray-300 hover:text-white transition-colors">Cart</Link></li>
-              <li><Link to="/my-orders" className="text-sm text-gray-300 hover:text-white transition-colors">My Orders</Link></li>
+              {/* /cart and /my-orders are per-user, private routes. Google
+                  keeps trying to index them via the footer link and logs
+                  "Page with redirect" warnings every time its unauthenticated
+                  Googlebot hits them. rel="nofollow" tells crawlers not to
+                  follow — pairs with the X-Robots-Tag: noindex header set
+                  in vercel.json and the noindex meta tag set per-page. */}
+              <li><Link to="/cart" rel="nofollow" className="text-sm text-gray-300 hover:text-white transition-colors">Cart</Link></li>
+              <li><Link to="/my-orders" rel="nofollow" className="text-sm text-gray-300 hover:text-white transition-colors">My Orders</Link></li>
               <li><Link to="/support" className="text-sm text-gray-300 hover:text-white transition-colors">Support</Link></li>
             </ul>
           </nav>

@@ -286,6 +286,7 @@ def compute_kundli(
     date_of_birth: str,
     time_of_birth: Optional[str],
     place_of_birth: str,
+    coords: Optional[tuple[float, float, float, str]] = None,
 ) -> dict:
     """
     Compute the user's Vedic birth chart from basic inputs.
@@ -307,8 +308,13 @@ def compute_kundli(
             "Astronomical engine not available — install pyswisseph on the backend"
         )
 
-    # Location
-    lat, lng, tz_offset, matched_city = resolve_location(place_of_birth or "")
+    # Location. `coords` lets the caller pass a place already resolved by
+    # geocoding_service (which covers every town on earth); without it we fall
+    # back to the offline CITIES table, which only knows a few dozen places.
+    if coords:
+        lat, lng, tz_offset, matched_city = coords
+    else:
+        lat, lng, tz_offset, matched_city = resolve_location(place_of_birth or "")
     time_was_missing = not time_of_birth or time_of_birth.strip() == ""
 
     # Birth datetime (local) → Julian day (UT)

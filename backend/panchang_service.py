@@ -457,7 +457,8 @@ def _fmt_time(dt: datetime) -> str:
 # Public entry point
 # ============================================================================
 
-def compute_panchang(date_str: Optional[str], location_str: str) -> dict:
+def compute_panchang(date_str: Optional[str], location_str: str,
+                     coords: Optional[tuple[float, float, float, str]] = None) -> dict:
     """
     Compute the full Panchang for a given date + location.
 
@@ -476,8 +477,14 @@ def compute_panchang(date_str: Optional[str], location_str: str) -> dict:
             "Astronomical engine not available — install pyswisseph on the backend"
         )
 
-    # Resolve location first so we have the right timezone for "today"
-    lat, lng, tz_offset, matched_city = resolve_location(location_str)
+    # Resolve location first so we have the right timezone for "today".
+    # `coords` lets the caller pass a place already resolved by
+    # geocoding_service, which covers every town on earth rather than the
+    # few dozen in the offline CITIES table.
+    if coords:
+        lat, lng, tz_offset, matched_city = coords
+    else:
+        lat, lng, tz_offset, matched_city = resolve_location(location_str)
 
     # Date → local date object
     if date_str:

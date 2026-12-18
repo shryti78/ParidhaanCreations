@@ -1244,6 +1244,164 @@ export default function AstroPage() {
                               </div>
                             )}
 
+                            {/* Rashi Maitri — which signs suit you */}
+                            {kundliData.phaladesh.rashi_maitri?.rows?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Rashi Maitri · राशि मैत्री — who your work goes well with
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-xl p-3">
+                                  <p className="text-gray-300 text-xs leading-relaxed mb-3">
+                                    {kundliData.phaladesh.rashi_maitri.summary}
+                                  </p>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                    {kundliData.phaladesh.rashi_maitri.rows.map((r, i) => (
+                                      <div
+                                        key={i}
+                                        className={`rounded-lg p-2 border ${
+                                          r.band === 'friendly'
+                                            ? 'bg-emerald-500/10 border-emerald-500/30'
+                                            : r.band === 'difficult'
+                                            ? 'bg-rose-500/10 border-rose-500/30'
+                                            : 'bg-white/5 border-white/10'
+                                        }`}
+                                        title={r.note}
+                                      >
+                                        <div className="flex items-baseline gap-1.5 flex-wrap">
+                                          <span className="text-white text-xs font-semibold">{r.rashi}</span>
+                                          <span className="text-[#D4AF37] text-[10px]">{r.rashi_hi}</span>
+                                        </div>
+                                        <div
+                                          className={`text-[10px] font-medium mt-0.5 ${
+                                            r.band === 'friendly'
+                                              ? 'text-emerald-300'
+                                              : r.band === 'difficult'
+                                              ? 'text-rose-300'
+                                              : 'text-gray-400'
+                                          }`}
+                                        >
+                                          {r.verdict}
+                                        </div>
+                                        <div className="text-gray-500 text-[9px] mt-0.5">{r.axis}</div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Tara Bala — nakshatra compatibility */}
+                            {kundliData.phaladesh.tara_bala?.rows?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Tara Bala · तारा बल — whose help lands, whose doesn't
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-xl p-3">
+                                  <p className="text-gray-300 text-xs leading-relaxed mb-3">
+                                    {kundliData.phaladesh.tara_bala.summary}
+                                  </p>
+                                  <div className="grid sm:grid-cols-2 gap-2">
+                                    {['good', 'bad'].map((q) => {
+                                      const rows = kundliData.phaladesh.tara_bala.rows.filter(
+                                        (r) => r.quality === q
+                                      );
+                                      const byTara = {};
+                                      rows.forEach((r) => {
+                                        (byTara[r.tara] = byTara[r.tara] || []).push(r.nakshatra);
+                                      });
+                                      return (
+                                        <div
+                                          key={q}
+                                          className={`rounded-lg p-2.5 border ${
+                                            q === 'good'
+                                              ? 'bg-emerald-500/10 border-emerald-500/30'
+                                              : 'bg-rose-500/10 border-rose-500/30'
+                                          }`}
+                                        >
+                                          <div
+                                            className={`text-[11px] font-semibold mb-1.5 ${
+                                              q === 'good' ? 'text-emerald-300' : 'text-rose-300'
+                                            }`}
+                                          >
+                                            {q === 'good' ? 'Supportive taras' : 'Taras to be careful with'}
+                                          </div>
+                                          {Object.entries(byTara).map(([tara, naks]) => (
+                                            <div key={tara} className="mb-1">
+                                              <span className="text-white text-[10px] font-medium">{tara}</span>
+                                              <span className="text-gray-400 text-[10px]"> — {naks.join(', ')}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Disha — favourable directions */}
+                            {kundliData.phaladesh.disha?.rows?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Disha · दिशा — which direction supports you
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-xl p-3">
+                                  <p className="text-gray-300 text-xs leading-relaxed mb-3">
+                                    {kundliData.phaladesh.disha.summary}
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {kundliData.phaladesh.disha.rows.map((d, i) => (
+                                      <div key={i} className="flex items-center gap-3">
+                                        <div className="w-28 shrink-0">
+                                          <span className="text-white text-xs font-medium">{d.direction}</span>
+                                          <span className="text-[#D4AF37] text-[10px] ml-1">{d.direction_hi}</span>
+                                        </div>
+                                        <div className="flex-1 h-2 bg-white/10 rounded-full overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full ${
+                                              d.combined >= 60
+                                                ? 'bg-emerald-400'
+                                                : d.combined >= 40
+                                                ? 'bg-amber-400'
+                                                : 'bg-rose-400'
+                                            }`}
+                                            style={{ width: `${d.combined}%` }}
+                                          />
+                                        </div>
+                                        <div className="w-24 shrink-0 text-right">
+                                          <span className="text-gray-400 text-[10px]">
+                                            {d.planet} · H{d.house}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Karma Yoga — what work the chart is built for */}
+                            {kundliData.phaladesh.karma_yoga?.fields?.length > 0 && (
+                              <div className="bg-gradient-to-br from-teal-500/15 to-cyan-500/5 border border-teal-500/30 rounded-xl p-4">
+                                <div className="text-teal-300 text-xs uppercase tracking-wider mb-2">
+                                  Karma Yoga · कर्म योग — the work this chart is built for
+                                </div>
+                                <p className="text-gray-200 text-sm leading-relaxed">
+                                  {kundliData.phaladesh.karma_yoga.summary}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5 mt-3">
+                                  {kundliData.phaladesh.karma_yoga.fields.map((f, i) => (
+                                    <span
+                                      key={i}
+                                      className="text-[11px] px-2 py-1 rounded-full bg-teal-500/15 text-teal-200 border border-teal-500/25"
+                                    >
+                                      {f}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {/* Dasha phala */}
                             {kundliData.phaladesh.dasha_phala && (
                               <div className="bg-gradient-to-br from-indigo-500/15 to-purple-500/5 border border-indigo-500/30 rounded-xl p-4">

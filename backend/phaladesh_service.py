@@ -783,6 +783,332 @@ def compute_dasha_phala(kundli: dict, bala: list[dict]) -> Optional[dict]:
 
 
 # ===========================================================================
+# 6. Rashi Maitri — which signs of people suit you, and which grate
+# ===========================================================================
+# Two classical layers combine here:
+#   (a) Lord friendship (naisargika maitri) — the lord of their sign vs the
+#       lord of yours, using the same friend/enemy tables as graha bala.
+#   (b) Relative position of their sign from yours, the "rashi koota" axis
+#       every matchmaker uses: 5-9 is the harmonious one, 6-8 the difficult
+#       one, 2-12 the draining one, and so on.
+# Both are deterministic. Neither predicts a person's character — they
+# describe how two charts sit against each other, which is all the classical
+# rule claims.
+_AXIS_READING = {
+    1:  ("Same sign", "same outlook and the same blind spots — easy to be around, "
+                      "less useful when you need a different view"),
+    2:  ("Dwirdwadasha (2-12)", "money and energy tend to drain one way; workable "
+                                "socially, strained in shared finances"),
+    3:  ("Growth axis (3-11)", "they push you to act and you gain through them — "
+                               "good for ventures and networks"),
+    4:  ("Domestic axis (4-10)", "practical and supportive; they steady your home "
+                                 "or your work without much friction"),
+    5:  ("Navapancham (5-9)", "the classically best pairing — natural trust, "
+                              "mutual benefit, help that arrives without asking"),
+    6:  ("Shadashtak (6-8)", "the classically difficult axis — repeated friction, "
+                             "misread intentions, and effort that does not convert"),
+    7:  ("Opposition (7-7)", "strong pull and real complementarity, but you will "
+                             "argue about method; excellent in partnership, tiring daily"),
+    8:  ("Shadashtak (6-8)", "the classically difficult axis — repeated friction, "
+                             "misread intentions, and effort that does not convert"),
+    9:  ("Navapancham (5-9)", "the classically best pairing — natural trust, "
+                              "mutual benefit, help that arrives without asking"),
+    10: ("Domestic axis (4-10)", "practical and supportive; they steady your home "
+                                 "or your work without much friction"),
+    11: ("Growth axis (3-11)", "they push you to act and you gain through them — "
+                               "good for ventures and networks"),
+    12: ("Dwirdwadasha (2-12)", "money and energy tend to drain one way; workable "
+                                "socially, strained in shared finances"),
+}
+_GOOD_AXES = {5, 9, 3, 11, 4, 10}
+_HARD_AXES = {6, 8, 12, 2}
+
+
+def compute_rashi_maitri(kundli: dict) -> dict:
+    """How people of each moon sign tend to sit with this native."""
+    moon_sign = RASHIS_EN.index(kundli["rashi"]["name"])
+    my_lord = SANSKRIT_TO_EN[RASHI_LORDS[moon_sign]]
+
+    rows = []
+    for i in range(12):
+        their_lord = SANSKRIT_TO_EN[RASHI_LORDS[i]]
+        if their_lord == my_lord:
+            lord_rel, lord_score = "same lord", 2
+        elif their_lord in FRIENDS.get(my_lord, set()):
+            lord_rel, lord_score = "friendly lords", 2
+        elif their_lord in ENEMIES.get(my_lord, set()):
+            lord_rel, lord_score = "opposed lords", 0
+        else:
+            lord_rel, lord_score = "neutral lords", 1
+
+        axis = _house_distance(moon_sign, i)
+        axis_name, axis_note = _AXIS_READING[axis]
+        axis_score = 2 if axis in _GOOD_AXES else (0 if axis in _HARD_AXES else 1)
+
+        total = lord_score + axis_score
+        if total >= 3:
+            verdict, band = "Mitra", "friendly"
+        elif total <= 1:
+            verdict, band = "Shatru", "difficult"
+        else:
+            verdict, band = "Sama", "neutral"
+
+        rows.append({
+            "rashi": RASHIS_EN[i],
+            "rashi_hi": RASHIS_HI[i],
+            "lord": their_lord,
+            "axis": axis_name,
+            "lord_relation": lord_rel,
+            "verdict": verdict,
+            "band": band,
+            "note": axis_note,
+        })
+
+    best = [r["rashi"] for r in rows if r["band"] == "friendly"]
+    worst = [r["rashi"] for r in rows if r["band"] == "difficult"]
+    return {
+        "your_rashi": kundli["rashi"]["name"],
+        "your_rashi_lord": my_lord,
+        "rows": rows,
+        "summary": (
+            f"Your Moon is in {RASHIS_EN[moon_sign]}, ruled by {my_lord}. Work and "
+            f"partnerships tend to go furthest with people of "
+            f"{', '.join(best) if best else 'no particular'} rashi, and take more "
+            f"patience with {', '.join(worst) if worst else 'none in particular'}. "
+            "This is a tendency between charts, not a judgement of anyone."
+        ),
+    }
+
+
+# ===========================================================================
+# 7. Tara Bala — the nine taras from your janma nakshatra
+# ===========================================================================
+# Count from your janma nakshatra to theirs, reduce mod 9. Standard muhurta
+# and matching rule; completely deterministic.
+_TARAS = [
+    ("Janma", "जन्म", "mixed", "shared nature, but shared weakness too — handle with care"),
+    ("Sampat", "सम्पत्", "good", "brings wealth and ease; good for money matters and asking favours"),
+    ("Vipat", "विपत्", "bad", "brings loss and setback; avoid starting anything important together"),
+    ("Kshema", "क्षेम", "good", "brings security and gain; dependable for long work"),
+    ("Pratyari", "प्रत्यरि", "bad", "brings obstruction; agreements here tend to stall"),
+    ("Sadhaka", "साधक", "good", "gets things accomplished — the tara for getting work done"),
+    ("Vadha", "वध", "bad", "the harmful tara; the one to be most careful with"),
+    ("Mitra", "मित्र", "good", "a true friend's tara; support arrives freely"),
+    ("Ati-Mitra", "अति-मित्र", "good", "the best tara — deep trust and lasting benefit"),
+]
+
+
+def compute_tara_bala(kundli: dict) -> dict:
+    """Map all 27 nakshatras to their tara relative to the native's janma nakshatra."""
+    try:
+        from kundli_service import NAKSHATRA_NAMES_EN
+    except Exception:
+        return {}
+
+    janma = kundli["janma_nakshatra"]["name"]
+    try:
+        j_idx = NAKSHATRA_NAMES_EN.index(janma)
+    except ValueError:
+        return {}
+
+    rows = []
+    for i, nak in enumerate(NAKSHATRA_NAMES_EN):
+        count = ((i - j_idx) % 27) + 1
+        tara_idx = (count - 1) % 9
+        name, name_hi, quality, note = _TARAS[tara_idx]
+        rows.append({
+            "nakshatra": nak, "tara": name, "tara_hi": name_hi,
+            "quality": quality, "note": note,
+        })
+
+    good = [r["nakshatra"] for r in rows if r["quality"] == "good"]
+    bad = [r["nakshatra"] for r in rows if r["quality"] == "bad"]
+    return {
+        "janma_nakshatra": janma,
+        "rows": rows,
+        "best_nakshatras": good,
+        "avoid_nakshatras": bad,
+        "summary": (
+            f"Counted from your janma nakshatra {janma}, people born under "
+            f"{', '.join(good[:6])} and others in the Sampat, Kshema, Sadhaka, Mitra "
+            f"and Ati-Mitra taras tend to help your work along. Those under "
+            f"{', '.join(bad[:6])} fall in the Vipat, Pratyari and Vadha taras, where "
+            "classical texts advise not starting important work jointly. The same "
+            "counting is used to pick an auspicious day, by taking the tara of the "
+            "nakshatra running that day."
+        ),
+    }
+
+
+# ===========================================================================
+# 8. Disha — favourable directions
+# ===========================================================================
+# Two classical layers again:
+#   (a) Every graha owns a fixed direction (dik).
+#   (b) Dig Bala: a graha gets full directional strength in one specific
+#       house and none in the house opposite it.
+_PLANET_DIK = {
+    "Sun": ("East", "पूर्व"), "Venus": ("South-East", "आग्नेय"),
+    "Mars": ("South", "दक्षिण"), "Rahu": ("South-West", "नैऋत्य"),
+    "Saturn": ("West", "पश्चिम"), "Moon": ("North-West", "वायव्य"),
+    "Mercury": ("North", "उत्तर"), "Jupiter": ("North-East", "ईशान"),
+    "Ketu": ("South-West", "नैऋत्य"),
+}
+# House where each graha gets full dig bala
+_DIG_BALA_HOUSE = {
+    "Jupiter": 1, "Mercury": 1,   # East / lagna
+    "Moon": 4, "Venus": 4,        # North / fourth
+    "Saturn": 7,                  # West / seventh
+    "Sun": 10, "Mars": 10,        # South / tenth
+}
+
+
+def compute_disha(kundli: dict, bala: list[dict]) -> dict:
+    """Directions that classically favour this chart, and the ones that don't."""
+    bala_by = {b["planet"]: b for b in bala}
+    planets = {p["name"]: p for p in kundli["planets"]}
+
+    rows = []
+    for pl, strong_house in _DIG_BALA_HOUSE.items():
+        p, b = planets.get(pl), bala_by.get(pl)
+        if not p or not b:
+            continue
+        # Dig bala falls off with angular distance from the strong house and is
+        # zero in the house opposite it.
+        dist = abs(((p["house"] - strong_house) % 12))
+        dist = min(dist, 12 - dist)          # 0..6
+        dig = round((6 - dist) / 6 * 100)    # 100 at the strong house, 0 opposite
+        direction, direction_hi = _PLANET_DIK[pl]
+        rows.append({
+            "planet": pl, "planet_hi": PLANET_HI.get(pl, pl),
+            "direction": direction, "direction_hi": direction_hi,
+            "house": p["house"], "dig_bala": dig,
+            "dignity": b["dignity_label"],
+            # A direction is only worth recommending if the graha is both well
+            # placed for direction AND not crippled by sign.
+            "combined": round(dig * 0.6 + b["strength_score"] * 0.4),
+        })
+
+    rows.sort(key=lambda r: -r["combined"])
+    favourable = [r for r in rows if r["combined"] >= 60]
+    weak = [r for r in rows if r["combined"] < 40]
+
+    if favourable:
+        fav_txt = ", ".join(f"{r['direction']} ({r['planet']})" for r in favourable[:3])
+        head = (f"Classically your supportive directions are {fav_txt}. "
+                "Face these when starting something that matters, and prefer them "
+                "for travel, an office desk or a shop entrance.")
+    else:
+        head = ("No direction stands out strongly in this chart, which classically "
+                "means direction matters less for you than timing does.")
+    if weak:
+        head += (" Least supported: "
+                 + ", ".join(f"{r['direction']} ({r['planet']})" for r in weak[:2]) + ".")
+
+    return {"rows": rows, "favourable": [r["direction"] for r in favourable],
+            "summary": head}
+
+
+# ===========================================================================
+# 9. Karma yoga — the kind of work the chart is built for
+# ===========================================================================
+# Derived from the 10th house (karma bhava): its sign, its lord's placement
+# and dignity, anything sitting in it, plus the karakatva (natural
+# significations) of the strongest graha. This is the standard Parashari
+# route to profession, minus the divisional charts.
+_KARAKATVA = {
+    "Sun": ["government and public office", "administration and leadership",
+            "medicine", "anything where your name is on the result"],
+    "Moon": ["public-facing work", "food, liquids and hospitality",
+             "care, nursing and counselling", "travel and trade that moves"],
+    "Mars": ["engineering and technical trades", "land, property and construction",
+             "surgery, defence, police", "sport and anything competitive"],
+    "Mercury": ["trade and brokerage", "writing, teaching, communication",
+                "accounts, analysis and software", "anything needing quick judgement"],
+    "Jupiter": ["teaching and advisory work", "law, finance and consulting",
+                "religion and philanthropy", "roles where people seek your opinion"],
+    "Venus": ["design, art and aesthetics", "clothing, jewellery and luxury goods",
+              "entertainment and beauty", "work involving comfort and taste"],
+    "Saturn": ["long-horizon and structural work", "labour, mining, iron, machinery",
+               "service, administration and systems", "anything rewarding persistence"],
+    "Rahu": ["foreign links and import-export", "technology and unconventional routes",
+             "media, speculation and scale", "fields with no fixed rulebook"],
+    "Ketu": ["research and investigation", "spiritual and healing work",
+             "specialised niches", "work done away from the crowd"],
+}
+_SIGN_MODE = {
+    0: "movable", 3: "movable", 6: "movable", 9: "movable",
+    1: "fixed", 4: "fixed", 7: "fixed", 10: "fixed",
+    2: "dual", 5: "dual", 8: "dual", 11: "dual",
+}
+_MODE_NOTE = {
+    "movable": "work that keeps moving — travel, new ventures, changing settings",
+    "fixed": "work that rewards staying put — one role, one trade, built up over years",
+    "dual": "work with two threads — a mix of roles, or a main job plus something on the side",
+}
+
+
+def compute_karma_yoga(kundli: dict, bala: list[dict]) -> dict:
+    """What kind of work this chart is classically suited to."""
+    asc_idx = RASHIS_EN.index(kundli["lagna"]["rashi"])
+    planets = {p["name"]: p for p in kundli["planets"]}
+    bala_by = {b["planet"]: b for b in bala}
+
+    tenth_sign = _house_sign(asc_idx, 10)
+    tenth_lord = SANSKRIT_TO_EN[RASHI_LORDS[tenth_sign]]
+    occupants = [p["name"] for p in kundli["planets"] if p["house"] == 10]
+    strongest = max(bala, key=lambda b: b["strength_score"])["planet"]
+    mode = _SIGN_MODE[tenth_sign]
+
+    # Significators worth listening to, strongest first: anything in the 10th,
+    # then the 10th lord, then the chart's strongest graha.
+    sources: list[str] = []
+    for pl in occupants + [tenth_lord, strongest]:
+        if pl in _KARAKATVA and pl not in sources:
+            sources.append(pl)
+
+    fields: list[str] = []
+    for pl in sources[:3]:
+        for f in _KARAKATVA[pl]:
+            if f not in fields:
+                fields.append(f)
+
+    lord_p = planets.get(tenth_lord)
+    lord_b = bala_by.get(tenth_lord)
+    where = (f"Its lord {tenth_lord} "
+             f"{_DIGNITY_WITH_SIGN[lord_b['dignity']].format(rashi=lord_p['rashi'])}, "
+             f"placed in the {_ordinal(lord_p['house'])} house."
+             if lord_p and lord_b else "")
+
+    def _join(items: list[str]) -> str:
+        if len(items) <= 1:
+            return items[0] if items else ""
+        return " and ".join([", ".join(items[:-1]), items[-1]])
+
+    summary = (
+        f"Your karma bhava (10th house) is {RASHIS_EN[tenth_sign]}, a {mode} sign, "
+        f"which favours {_MODE_NOTE[mode]}. {where} "
+        + (f"{_join(occupants)} sitting in the 10th adds its own colour to the work. "
+           if occupants else "")
+        + f"Reading the significations of {_join(sources[:3])}, the fields this "
+          "chart is classically built for are listed below. Treat them as the grain "
+          "of the wood — work that goes with it meets less resistance than work that "
+          "goes across it."
+    )
+
+    return {
+        "tenth_sign": RASHIS_EN[tenth_sign],
+        "tenth_sign_hi": RASHIS_HI[tenth_sign],
+        "mode": mode,
+        "tenth_lord": tenth_lord,
+        "occupants": occupants,
+        "significators": sources[:3],
+        "fields": fields[:9],
+        "summary": summary,
+    }
+
+
+# ===========================================================================
 # Entry point
 # ===========================================================================
 def compute_phaladesh(kundli: dict) -> dict:
@@ -795,6 +1121,10 @@ def compute_phaladesh(kundli: dict) -> dict:
     doshas = compute_doshas(kundli)
     bhava = compute_bhava_phala(kundli, bala)
     dasha = compute_dasha_phala(kundli, bala)
+    maitri = compute_rashi_maitri(kundli)
+    tara = compute_tara_bala(kundli)
+    disha = compute_disha(kundli, bala)
+    karma = compute_karma_yoga(kundli, bala)
 
     strongest = max(bala, key=lambda b: b["strength_score"])
     weakest = min(bala, key=lambda b: b["strength_score"])
@@ -824,6 +1154,11 @@ def compute_phaladesh(kundli: dict) -> dict:
         "doshas": doshas,
         "bhava_phala": bhava,
         "dasha_phala": dasha,
+        "rashi_maitri": maitri,
+        "tara_bala": tara,
+        "disha": disha,
+        "karma_yoga": karma,
         "method": ("Classical Parashari rules — dignity tables, yoga definitions, "
-                   "dosha conditions and whole-sign house lordships. Computed, not generated."),
+                   "dosha conditions, whole-sign house lordships, rashi maitri, "
+                   "tara bala, dig bala and graha karakatva. Computed, not generated."),
     }

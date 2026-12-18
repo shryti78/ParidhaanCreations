@@ -1079,6 +1079,191 @@ export default function AstroPage() {
                           </div>
                         </div>
 
+                        {/* ============ PHALADESH (classical interpretation) ============ */}
+                        {kundliData.phaladesh && (
+                          <div className="space-y-4">
+                            <div className="flex items-center gap-2 pt-2">
+                              <span className="text-2xl">📜</span>
+                              <h4 className="text-lg font-bold text-[#D4AF37]">
+                                Falaadesh <span className="text-sm font-normal text-gray-400">· फलादेश</span>
+                              </h4>
+                            </div>
+
+                            {/* Overall summary */}
+                            {kundliData.phaladesh.summary && (
+                              <div className="bg-gradient-to-br from-amber-500/15 to-orange-500/5 border border-amber-500/30 rounded-xl p-4">
+                                <div className="text-amber-300 text-xs uppercase tracking-wider mb-2">
+                                  Overall Reading
+                                </div>
+                                <p className="text-gray-200 text-sm leading-relaxed">
+                                  {kundliData.phaladesh.summary}
+                                </p>
+                              </div>
+                            )}
+
+                            {/* Yogas */}
+                            {kundliData.phaladesh.yogas?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Yogas in your chart ({kundliData.phaladesh.yogas.length})
+                                </div>
+                                <div className="grid sm:grid-cols-2 gap-3">
+                                  {kundliData.phaladesh.yogas.map((y, i) => (
+                                    <div
+                                      key={i}
+                                      className={`rounded-xl p-3 border ${
+                                        y.type === 'benefic'
+                                          ? 'bg-emerald-500/10 border-emerald-500/30'
+                                          : 'bg-amber-500/10 border-amber-500/30'
+                                      }`}
+                                    >
+                                      <div className="flex items-baseline gap-2 flex-wrap">
+                                        <span className="text-white font-semibold text-sm">{y.name}</span>
+                                        <span className="text-[#D4AF37] text-xs">{y.name_hi}</span>
+                                        <span
+                                          className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                                            y.type === 'benefic'
+                                              ? 'bg-emerald-500/20 text-emerald-300'
+                                              : 'bg-amber-500/20 text-amber-300'
+                                          }`}
+                                        >
+                                          {y.type === 'benefic' ? 'Shubh' : 'Ashubh'}
+                                        </span>
+                                      </div>
+                                      <p className="text-gray-400 text-xs mt-1.5">{y.detail}</p>
+                                      <p className="text-gray-300 text-xs mt-1.5 leading-relaxed">{y.meaning}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Doshas */}
+                            {kundliData.phaladesh.doshas?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Dosha check
+                                </div>
+                                <div className="space-y-2">
+                                  {kundliData.phaladesh.doshas.map((d, i) => (
+                                    <div
+                                      key={i}
+                                      className={`rounded-xl p-3 border ${
+                                        d.present
+                                          ? 'bg-rose-500/10 border-rose-500/30'
+                                          : 'bg-white/5 border-white/10'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-white font-semibold text-sm">{d.name}</span>
+                                        <span className="text-[#D4AF37] text-xs">{d.name_hi}</span>
+                                        <span
+                                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                                            d.present
+                                              ? 'bg-rose-500/25 text-rose-200'
+                                              : 'bg-emerald-500/20 text-emerald-300'
+                                          }`}
+                                        >
+                                          {d.present ? (d.phase || 'Present') : 'Not present'}
+                                        </span>
+                                      </div>
+                                      <p className="text-gray-400 text-xs mt-1.5">{d.detail}</p>
+                                      {d.present && (
+                                        <p className="text-gray-300 text-xs mt-1.5 leading-relaxed">{d.reading}</p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Bhava phala — life areas */}
+                            {kundliData.phaladesh.bhava_phala?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Life areas (Bhava Phala)
+                                </div>
+                                <div className="space-y-2">
+                                  {kundliData.phaladesh.bhava_phala.map((b, i) => (
+                                    <div key={i} className="bg-white/5 border border-white/10 rounded-xl p-3">
+                                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-baseline gap-2">
+                                          <span className="text-white font-semibold text-sm">{b.title}</span>
+                                          <span className="text-[#D4AF37] text-xs">{b.title_hi}</span>
+                                        </div>
+                                        <span
+                                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                                            b.verdict === 'strong'
+                                              ? 'bg-emerald-500/20 text-emerald-300'
+                                              : b.verdict === 'needs effort'
+                                              ? 'bg-amber-500/20 text-amber-300'
+                                              : 'bg-white/10 text-gray-300'
+                                          }`}
+                                        >
+                                          {b.verdict}
+                                        </span>
+                                      </div>
+                                      <p className="text-gray-300 text-xs mt-1.5 leading-relaxed">{b.reading}</p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Graha bala — strength bars */}
+                            {kundliData.phaladesh.graha_bala?.length > 0 && (
+                              <div>
+                                <div className="text-gray-400 text-xs uppercase tracking-wider mb-2">
+                                  Graha Bala (planet strength)
+                                </div>
+                                <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2">
+                                  {kundliData.phaladesh.graha_bala.map((g, i) => (
+                                    <div key={i} className="flex items-center gap-3">
+                                      <div className="w-24 shrink-0">
+                                        <span className="text-white text-xs font-medium">{g.planet}</span>
+                                        <span className="text-[#D4AF37] text-[10px] ml-1">{g.planet_hi}</span>
+                                      </div>
+                                      <div className="flex-1 h-2 bg-white/10 rounded-full overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full ${
+                                            g.strength_score >= 70
+                                              ? 'bg-emerald-400'
+                                              : g.strength_score >= 45
+                                              ? 'bg-amber-400'
+                                              : 'bg-rose-400'
+                                          }`}
+                                          style={{ width: `${g.strength_score}%` }}
+                                        />
+                                      </div>
+                                      <div className="w-32 shrink-0 text-right">
+                                        <span className="text-gray-400 text-[10px]">{g.dignity_label}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Dasha phala */}
+                            {kundliData.phaladesh.dasha_phala && (
+                              <div className="bg-gradient-to-br from-indigo-500/15 to-purple-500/5 border border-indigo-500/30 rounded-xl p-4">
+                                <div className="text-indigo-300 text-xs uppercase tracking-wider mb-2">
+                                  What this Mahadasha means
+                                </div>
+                                <p className="text-gray-200 text-sm leading-relaxed">
+                                  {kundliData.phaladesh.dasha_phala.reading}
+                                </p>
+                              </div>
+                            )}
+
+                            {kundliData.phaladesh.method && (
+                              <p className="text-gray-500 text-[11px] italic text-center">
+                                {kundliData.phaladesh.method}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         {/* Attribution */}
                         <div className="text-center text-xs text-gray-500">
                           {kundliData.engine || 'Swiss Ephemeris'}

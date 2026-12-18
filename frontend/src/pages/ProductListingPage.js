@@ -849,7 +849,9 @@ export default function ProductListingPage() {
               </div>
             </aside>
 
-            <main className="flex-1">
+            {/* min-w-0: a flex item defaults to min-width:auto, so without this
+                a wide grid row pushes the side banner out instead of shrinking. */}
+            <main className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-6">
                 <p className="text-lg text-muted-foreground" data-testid="product-count">
                   Showing {filteredProducts.length} of {products.length} products
@@ -874,7 +876,15 @@ export default function ProductListingPage() {
                   </button>
                 </div>
               ) : (
-                <div data-testid="products-grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+                {/* Columns are sized by available width, not a fixed count.
+                    With a fixed lg:grid-cols-3 the grid kept three columns even
+                    when the sticky side banner took 256px off the row, which
+                    squeezed every card to ~230px and truncated the titles. An
+                    auto-fill track that never goes below 300px adapts instead:
+                    three roomy columns when there is space, two when the side
+                    banner is showing, without hardcoding a breakpoint for every
+                    combination of filters-open and banner-present. */}
+                <div data-testid="products-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-6 md:gap-8">
                   {paginatedProducts.map((product) => (
                     <div
                       key={product.product_id}

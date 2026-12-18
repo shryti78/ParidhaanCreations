@@ -189,10 +189,14 @@ async def get_my_kundli(user: dict = Depends(get_current_user), force_refresh: b
     if not profile:
         raise HTTPException(status_code=400, detail="Please save your birth details first")
 
-    cache_key = get_cache_key(user["user_id"], "kundli", profile)
+    # "kundli_v2": charts cached before real geocoding were computed with
+    # the wrong coordinates whenever the birth place was missing from the
+    # offline table (it silently became New Delhi). Bumping the cache type
+    # retires every one of those stale charts.
+    cache_key = get_cache_key(user["user_id"], "kundli_v2", profile)
 
     if not force_refresh:
-        cached = await db.astro_cache.find_one({"cache_key": cache_key, "type": "kundli"})
+        cached = await db.astro_cache.find_one({"cache_key": cache_key, "type": "kundli_v2"})
         if cached and isinstance(cached.get("response"), dict):
             # Modern cached shape — structured kundli.
             resp = dict(cached["response"])
@@ -208,12 +212,34 @@ async def get_my_kundli(user: dict = Depends(get_current_user), force_refresh: b
                         "Phaladesh backfill failed: %s", e)
             return {**resp, "cached": True}
 
+    # Resolve the birth place against a real geocoder before computing. The
+    # offline CITIES table only knows a few dozen places, so anything else
+    # (Dadri, Hathras, any village) silently became New Delhi — and a wrong
+    # birth place moves the Ascendant, so the entire chart was wrong.
+    coords = None
+    try:
+        from geocoding_service import resolve_place
+        birth_at = None
+        try:
+            birth_at = datetime.strptime(profile["date_of_birth"], "%Y-%m-%d")
+        except Exception:
+            pass
+        lat, lng, tz_off, label, source = await resolve_place(
+            profile.get("place_of_birth", ""), db=db, at=birth_at)
+        coords = (lat, lng, tz_off, label)
+        logging.getLogger("astro.kundli").info(
+            "Birth place %r resolved via %s -> %s (%.4f, %.4f, UTC%+.2f)",
+            profile.get("place_of_birth"), source, label, lat, lng, tz_off)
+    except Exception as e:
+        logging.getLogger("astro.kundli").warning("Geocoding failed: %s", e)
+
     try:
         kundli = compute_kundli(
             name=profile["name"],
             date_of_birth=profile["date_of_birth"],
             time_of_birth=profile.get("time_of_birth"),
             place_of_birth=profile.get("place_of_birth", ""),
+            coords=coords,
         )
     except RuntimeError as e:
         # pyswisseph missing on this backend
@@ -234,10 +260,10 @@ async def get_my_kundli(user: dict = Depends(get_current_user), force_refresh: b
 
     # Cache the full structured response
     await db.astro_cache.update_one(
-        {"cache_key": cache_key, "type": "kundli"},
+        {"cache_key": cache_key, "type": "kundli_v2"},
         {"$set": {
             "cache_key": cache_key,
-            "type": "kundli",
+            "type": "kundli_v2",
             "user_id": user["user_id"],
             "response": kundli,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -807,8 +833,21 @@ async def get_panchang(request: PanchangRequest):
     import traceback
     import logging as _logging
     _log = _logging.getLogger("astro.panchang")
+    # Same geocoding path as the kundli — any town on earth, not just the few
+    # dozen in the offline table.
+    p_coords = None
     try:
-        return compute_panchang(request.date, request.location)
+        from geocoding_service import resolve_place
+        lat, lng, tz_off, label, source = await resolve_place(
+            request.location or "", db=db)
+        p_coords = (lat, lng, tz_off, label)
+        _log.info("Panchang location %r resolved via %s -> %s",
+                  request.location, source, label)
+    except Exception as e:
+        _log.warning("Panchang geocoding failed, using offline table: %s", e)
+
+    try:
+        return compute_panchang(request.date, request.location, coords=p_coords)
     except RuntimeError as e:
         # pyswisseph not installed OR astronomical event not found for extreme lat
         _log.error("Panchang RuntimeError (date=%s, loc=%s): %s",

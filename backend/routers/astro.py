@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from motor.motor_asyncio import AsyncIOMotorClient
 import uuid
 import os
+import logging
 import hashlib
 from dotenv import load_dotenv
 
@@ -193,8 +194,19 @@ async def get_my_kundli(user: dict = Depends(get_current_user), force_refresh: b
     if not force_refresh:
         cached = await db.astro_cache.find_one({"cache_key": cache_key, "type": "kundli"})
         if cached and isinstance(cached.get("response"), dict):
-            # Modern cached shape — structured kundli
-            return {**cached["response"], "cached": True}
+            # Modern cached shape — structured kundli.
+            resp = dict(cached["response"])
+            # Charts cached before phaladesh existed have no reading. It is pure
+            # computation (no API call), so fill it in on read rather than making
+            # the user wait for the cache to age out.
+            if not resp.get("phaladesh") and resp.get("planets"):
+                try:
+                    from phaladesh_service import compute_phaladesh
+                    resp["phaladesh"] = compute_phaladesh(resp)
+                except Exception as e:
+                    logging.getLogger("astro.kundli").warning(
+                        "Phaladesh backfill failed: %s", e)
+            return {**resp, "cached": True}
 
     try:
         kundli = compute_kundli(
@@ -208,6 +220,17 @@ async def get_my_kundli(user: dict = Depends(get_current_user), force_refresh: b
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Kundli calculation failed: {e}")
+
+    # Phaladesh — classical interpretation computed from the chart (dignity
+    # tables, yoga definitions, dosha conditions, house lordships). Never
+    # LLM-generated, so it can't drift or invent. Soft-fails: a chart without
+    # a reading is still a useful chart.
+    try:
+        from phaladesh_service import compute_phaladesh
+        kundli["phaladesh"] = compute_phaladesh(kundli)
+    except Exception as e:
+        logging.getLogger("astro.kundli").warning("Phaladesh failed: %s", e)
+        kundli["phaladesh"] = None
 
     # Cache the full structured response
     await db.astro_cache.update_one(

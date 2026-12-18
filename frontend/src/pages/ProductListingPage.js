@@ -865,6 +865,14 @@ export default function ProductListingPage() {
                 </button>
               </div>
 
+              {/* Product grid columns are sized by available width, not a fixed
+                  count. With a fixed lg:grid-cols-3 the grid kept three columns
+                  even when the sticky side banner took 256px off the row, which
+                  squeezed every card to ~230px and truncated the titles. An
+                  auto-fill track that never goes below 300px adapts instead:
+                  three roomy columns when there is space, two when the side
+                  banner is showing, without hardcoding a breakpoint for every
+                  combination of filters-open and banner-present. */}
               {filteredProducts.length === 0 ? (
                 <div className="text-center py-24 bg-white border border-border/40" data-testid="no-products">
                   <p className="text-2xl font-heading text-muted-foreground mb-4">No products found</p>
@@ -876,14 +884,6 @@ export default function ProductListingPage() {
                   </button>
                 </div>
               ) : (
-                {/* Columns are sized by available width, not a fixed count.
-                    With a fixed lg:grid-cols-3 the grid kept three columns even
-                    when the sticky side banner took 256px off the row, which
-                    squeezed every card to ~230px and truncated the titles. An
-                    auto-fill track that never goes below 300px adapts instead:
-                    three roomy columns when there is space, two when the side
-                    banner is showing, without hardcoding a breakpoint for every
-                    combination of filters-open and banner-present. */}
                 <div data-testid="products-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-6 md:gap-8">
                   {paginatedProducts.map((product) => (
                     <div

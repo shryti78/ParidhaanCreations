@@ -31,6 +31,11 @@ class TicketCreate(BaseModel):
 
 class TicketReply(BaseModel):
     message: str
+    # Customers often need to send proof mid-conversation — the agent asks
+    # "can you show me the damage?" and without this the only way to answer
+    # was to open a second ticket.
+    images: List[str] = []
+    videos: List[str] = []
 
 @router.get("/tickets")
 async def get_user_tickets(
@@ -142,6 +147,8 @@ async def reply_to_ticket(
     message = {
         "sender": "customer",
         "message": reply.message,
+        "images": reply.images or [],
+        "videos": reply.videos or [],
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
     

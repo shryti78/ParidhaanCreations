@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { API } from "@/App";
 import { toast } from "sonner";
-import { MessageSquare, Clock, CheckCircle, AlertCircle, Send, ChevronRight, Headphones, Package, CreditCard, Truck, HelpCircle, Upload, Image, X, RefreshCw, Camera, Video, Play } from "lucide-react";
+import { MessageSquare, Clock, CheckCircle, AlertCircle, Send, ChevronRight, Headphones, Package, CreditCard, Truck, HelpCircle, Upload, Image, X, RefreshCw, Camera, Video, Play, Paperclip } from "lucide-react";
 import SEO from "@/components/SEO";
 import { getSupportWhatsAppLink } from "@/components/WhatsAppButton";
 
@@ -35,8 +35,14 @@ export default function SupportPage() {
   const [imageUploading, setImageUploading] = useState(false);
   const [videoUploading, setVideoUploading] = useState(false);
   const [siteSettings, setSiteSettings] = useState(null);
+  const [myOrders, setMyOrders] = useState([]);
+  const [manualOrderId, setManualOrderId] = useState(false);
+  const [replyImages, setReplyImages] = useState([]);
+  const [replyVideos, setReplyVideos] = useState([]);
+  const [replyUploading, setReplyUploading] = useState(false);
   const imageInputRef = useRef(null);
   const videoInputRef = useRef(null);
+  const replyFileRef = useRef(null);
 
   const [formData, setFormData] = useState({
     subject: "",
@@ -65,6 +71,13 @@ export default function SupportPage() {
       if (userRes?.data) {
         const ticketsRes = await axios.get(`${API}/support/tickets`, { withCredentials: true });
         setTickets(ticketsRes.data);
+
+        // Orders power the order picker. Not fatal if it fails — the form
+        // falls back to a plain text field for the ID.
+        const ordersRes = await axios
+          .get(`${API}/orders`, { withCredentials: true })
+          .catch(() => null);
+        if (Array.isArray(ordersRes?.data)) setMyOrders(ordersRes.data);
       }
     } catch (error) {
       console.error("Error fetching data:", error);
@@ -196,13 +209,57 @@ export default function SupportPage() {
     }
   };
 
+  // One handler for both kinds — routed by MIME type so the customer just
+  // picks a file and does not have to know which button to press.
+  const handleReplyAttachment = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isVideo = file.type.startsWith("video/");
+    const limit = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > limit) {
+      toast.error(`File too large (max ${isVideo ? "50MB" : "10MB"})`);
+      if (replyFileRef.current) replyFileRef.current.value = "";
+      return;
+    }
+
+    setReplyUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await axios.post(
+        `${API}/support/${isVideo ? "upload-video" : "upload-image"}`,
+        fd,
+        { withCredentials: true, headers: { "Content-Type": "multipart/form-data" } }
+      );
+      const url = isVideo ? res.data.video_url : res.data.image_url;
+      if (url) {
+        (isVideo ? setReplyVideos : setReplyImages)((prev) => [...prev, url]);
+        toast.success(isVideo ? "Video attached" : "Photo attached");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Upload failed");
+    } finally {
+      setReplyUploading(false);
+      if (replyFileRef.current) replyFileRef.current.value = "";
+    }
+  };
+
   const handleReply = async (ticketId) => {
-    if (!replyMessage.trim()) return;
+    // An attachment on its own is a valid reply — "here is the photo you asked
+    // for" often needs no words.
+    if (!replyMessage.trim() && replyImages.length === 0 && replyVideos.length === 0) return;
+    if (replyUploading) return;
 
     try {
-      await axios.post(`${API}/support/tickets/${ticketId}/reply`, { message: replyMessage }, { withCredentials: true });
+      await axios.post(
+        `${API}/support/tickets/${ticketId}/reply`,
+        { message: replyMessage, images: replyImages, videos: replyVideos },
+        { withCredentials: true }
+      );
       toast.success("Reply sent!");
       setReplyMessage("");
+      setReplyImages([]);
+      setReplyVideos([]);
       
       // Refresh ticket
       const ticketRes = await axios.get(`${API}/support/tickets/${ticketId}`, { withCredentials: true });
@@ -340,19 +397,62 @@ export default function SupportPage() {
                 />
               </div>
 
-              {/* Order ID (optional) */}
+              {/* Order picker. Asking someone to type "order_abc123" from memory
+                  guarantees typos and tickets that can't be matched to an order,
+                  so signed-in users pick from their own orders instead. The text
+                  field stays as a fallback for guests and for orders old enough
+                  to be outside the fetched list. */}
               {(formData.category === "order" || formData.category === "return") && (
                 <div>
-                  <label className="block text-sm font-medium mb-2">Order ID {formData.category === "return" ? "*" : "(if applicable)"}</label>
-                  <input
-                    type="text"
-                    required={formData.category === "return"}
-                    value={formData.order_id}
-                    onChange={(e) => setFormData({ ...formData, order_id: e.target.value })}
-                    placeholder="e.g., order_abc123"
-                    className="w-full px-4 py-3 border border-input bg-transparent focus:outline-none focus:ring-2 focus:ring-primary"
-                    data-testid="order-id-input"
-                  />
+                  <label className="block text-sm font-medium mb-2">
+                    Order {formData.category === "return" ? "*" : "(if applicable)"}
+                  </label>
+                  {myOrders.length > 0 ? (
+                    <>
+                      <select
+                        required={formData.category === "return"}
+                        value={formData.order_id}
+                        onChange={(e) => setFormData({ ...formData, order_id: e.target.value })}
+                        className="w-full px-4 py-3 border border-input bg-transparent focus:outline-none focus:ring-2 focus:ring-primary"
+                        data-testid="order-id-select"
+                      >
+                        <option value="">Select the order this is about…</option>
+                        {myOrders.map((o) => {
+                          const when = o.created_at
+                            ? new Date(o.created_at).toLocaleDateString("en-IN", {
+                                day: "numeric", month: "short", year: "numeric" })
+                            : "";
+                          const items = Array.isArray(o.items) ? o.items.length : 0;
+                          const total = o.total_amount ?? o.total ?? null;
+                          return (
+                            <option key={o.order_id} value={o.order_id}>
+                              {when} · {items} item{items === 1 ? "" : "s"}
+                              {total != null ? ` · ₹${total}` : ""}
+                              {o.status ? ` · ${o.status}` : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setManualOrderId((v) => !v)}
+                        className="text-xs text-primary hover:underline mt-2"
+                      >
+                        {manualOrderId ? "Pick from my orders instead" : "My order isn't listed — enter the ID myself"}
+                      </button>
+                    </>
+                  ) : null}
+                  {(myOrders.length === 0 || manualOrderId) && (
+                    <input
+                      type="text"
+                      required={formData.category === "return" && myOrders.length === 0}
+                      value={formData.order_id}
+                      onChange={(e) => setFormData({ ...formData, order_id: e.target.value })}
+                      placeholder="Order ID from your confirmation email"
+                      className={`w-full px-4 py-3 border border-input bg-transparent focus:outline-none focus:ring-2 focus:ring-primary ${myOrders.length > 0 ? "mt-2" : ""}`}
+                      data-testid="order-id-input"
+                    />
+                  )}
                 </div>
               )}
 
@@ -458,14 +558,19 @@ export default function SupportPage() {
                 )}
               </div>
 
-              {/* Video Upload Section - Required for Returns */}
-              {formData.category === "return" && (
+              {/* Video upload. Available on every category — a video explains a
+                  damaged item, a wrong product or a stuck payment screen far
+                  faster than a paragraph does. Still mandatory for returns,
+                  which is enforced in handleSubmit. */}
+              {(() => {
+                const videoRequired = formData.category === "return";
+                return (
                 <div>
-                  <label className="block text-sm font-medium mb-2 flex items-center gap-2">
-                    <Video className="w-4 h-4 text-red-500" />
-                    Video Proof * (Required for Returns)
+                  <label className={`block text-sm font-medium mb-2 flex items-center gap-2 ${videoRequired ? "" : "text-foreground"}`}>
+                    <Video className={`w-4 h-4 ${videoRequired ? "text-red-500" : "text-primary"}`} />
+                    {videoRequired ? "Video Proof * (Required for Returns)" : "Attach a Video (optional)"}
                   </label>
-                  <div className="border-2 border-dashed border-red-300 rounded-lg p-4 bg-red-50/50">
+                  <div className={`border-2 border-dashed rounded-lg p-4 ${videoRequired ? "border-red-300 bg-red-50/50" : "border-gray-200"}`}>
                     <input
                       type="file"
                       ref={videoInputRef}
@@ -477,15 +582,20 @@ export default function SupportPage() {
                     <label htmlFor="support-video" className="cursor-pointer flex flex-col items-center">
                       {videoUploading ? (
                         <>
-                          <Video className="w-8 h-8 text-red-500 animate-pulse" />
-                          <span className="text-sm text-red-600 mt-2">Uploading video...</span>
-                          <span className="text-xs text-red-500">Please wait, this may take a moment</span>
+                          <Video className={`w-8 h-8 animate-pulse ${videoRequired ? "text-red-500" : "text-primary"}`} />
+                          <span className={`text-sm mt-2 ${videoRequired ? "text-red-600" : "text-primary"}`}>Uploading video...</span>
+                          <span className="text-xs text-muted-foreground">Please wait, this may take a moment</span>
                         </>
                       ) : (
                         <>
-                          <Video className="w-8 h-8 text-red-400" />
-                          <span className="text-sm text-red-600 mt-2">Click to upload video</span>
-                          <span className="text-xs text-red-500 mt-1">MP4, MOV, WebM (Max 50MB)</span>
+                          <Video className={`w-8 h-8 ${videoRequired ? "text-red-400" : "text-gray-400"}`} />
+                          <span className={`text-sm mt-2 ${videoRequired ? "text-red-600" : "text-muted-foreground"}`}>
+                            Click to upload video
+                          </span>
+                          <span className="text-xs text-muted-foreground mt-1">
+                            MP4, MOV, WebM (Max 50MB)
+                            {!videoRequired && " — a short clip often explains the issue fastest"}
+                          </span>
                         </>
                       )}
                     </label>
@@ -514,19 +624,25 @@ export default function SupportPage() {
                     </div>
                   )}
 
-                  <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
-                    <p className="text-sm text-red-800 font-medium">🎥 Video Guidelines for Returns:</p>
-                    <ul className="text-xs text-red-700 mt-1 list-disc list-inside space-y-1">
-                      <li><strong>Show the product clearly</strong> - unbox or display the item</li>
-                      <li><strong>Demonstrate the issue</strong> - show damage, defects, or wrong item</li>
-                      <li><strong>Show the invoice/packaging</strong> - if relevant to the issue</li>
-                      <li><strong>Keep it under 60 seconds</strong> - concise videos process faster</li>
-                      <li><strong>Good lighting</strong> - ensure the issue is visible</li>
-                    </ul>
-                    <p className="text-xs text-red-600 mt-2 font-medium">⚠️ Video proof helps prevent fraud and speeds up genuine return processing</p>
-                  </div>
+                  {/* Return-specific guidance stays scoped to returns — on an
+                      ordinary query this long red checklist would read as a
+                      warning rather than help. */}
+                  {videoRequired && (
+                    <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
+                      <p className="text-sm text-red-800 font-medium">🎥 Video Guidelines for Returns:</p>
+                      <ul className="text-xs text-red-700 mt-1 list-disc list-inside space-y-1">
+                        <li><strong>Show the product clearly</strong> - unbox or display the item</li>
+                        <li><strong>Demonstrate the issue</strong> - show damage, defects, or wrong item</li>
+                        <li><strong>Show the invoice/packaging</strong> - if relevant to the issue</li>
+                        <li><strong>Keep it under 60 seconds</strong> - concise videos process faster</li>
+                        <li><strong>Good lighting</strong> - ensure the issue is visible</li>
+                      </ul>
+                      <p className="text-xs text-red-600 mt-2 font-medium">⚠️ Video proof helps prevent fraud and speeds up genuine return processing</p>
+                    </div>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               <div className="flex space-x-4">
                 <button
@@ -626,25 +742,104 @@ export default function SupportPage() {
                         {new Date(msg.timestamp).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-sm">{msg.message}</p>
+                    {msg.message && <p className="text-sm">{msg.message}</p>}
+                    {/* Attachments sent with this message, either side */}
+                    {(msg.images?.length > 0 || msg.videos?.length > 0) && (
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        {(msg.images || []).map((url, i) => (
+                          <a key={`i${i}`} href={url} target="_blank" rel="noopener noreferrer">
+                            <img
+                              src={url}
+                              alt={`Attachment ${i + 1}`}
+                              className="w-20 h-20 object-cover rounded-lg border border-border/40 hover:opacity-90"
+                            />
+                          </a>
+                        ))}
+                        {(msg.videos || []).map((url, i) => (
+                          <a
+                            key={`v${i}`}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="relative w-20 h-20 rounded-lg overflow-hidden border border-border/40 bg-gray-900 block"
+                          >
+                            <video src={url} className="w-full h-full object-cover" />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                              <Play className="w-6 h-6 text-white" />
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
 
               {selectedTicket.status !== "closed" && (
                 <div className="p-4 border-t border-border">
+                  {/* Pending attachments for this reply */}
+                  {(replyImages.length > 0 || replyVideos.length > 0) && (
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {replyImages.map((url, i) => (
+                        <div key={`ri${i}`} className="relative group">
+                          <img src={url} alt="" className="w-16 h-16 object-cover rounded-lg border border-border/40" />
+                          <button
+                            type="button"
+                            onClick={() => setReplyImages((p) => p.filter((_, x) => x !== i))}
+                            className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                      {replyVideos.map((url, i) => (
+                        <div key={`rv${i}`} className="relative group">
+                          <div className="w-16 h-16 rounded-lg overflow-hidden bg-gray-900 border border-border/40">
+                            <video src={url} className="w-full h-full object-cover" />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                              <Play className="w-5 h-5 text-white" />
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReplyVideos((p) => p.filter((_, x) => x !== i))}
+                            className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex space-x-2">
+                    {/* One picker for both — the handler routes by MIME type */}
+                    <input
+                      type="file"
+                      ref={replyFileRef}
+                      accept="image/*,video/mp4,video/quicktime,video/webm,video/x-msvideo"
+                      onChange={handleReplyAttachment}
+                      className="hidden"
+                      id="reply-attachment"
+                    />
+                    <label
+                      htmlFor="reply-attachment"
+                      title="Attach a photo or video"
+                      className={`px-3 py-2 border border-input flex items-center cursor-pointer hover:bg-muted transition-colors ${replyUploading ? "opacity-50 pointer-events-none" : ""}`}
+                    >
+                      <Paperclip className={`w-5 h-5 ${replyUploading ? "animate-pulse text-primary" : "text-muted-foreground"}`} />
+                    </label>
                     <input
                       type="text"
                       value={replyMessage}
                       onChange={(e) => setReplyMessage(e.target.value)}
-                      placeholder="Type your reply..."
+                      placeholder={replyUploading ? "Uploading attachment…" : "Type your reply..."}
                       className="flex-1 px-4 py-2 border border-input bg-transparent focus:outline-none focus:ring-2 focus:ring-primary"
                       onKeyPress={(e) => e.key === "Enter" && handleReply(selectedTicket.ticket_id)}
                     />
                     <button
                       onClick={() => handleReply(selectedTicket.ticket_id)}
-                      className="bg-primary text-primary-foreground px-4 py-2 hover:bg-primary/90 transition-all"
+                      disabled={replyUploading}
+                      className="bg-primary text-primary-foreground px-4 py-2 hover:bg-primary/90 transition-all disabled:opacity-50"
                     >
                       <Send className="w-5 h-5" />
                     </button>

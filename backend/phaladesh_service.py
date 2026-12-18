@@ -237,26 +237,28 @@ def compute_graha_bala(kundli: dict) -> list[dict]:
         lords = _lordships(asc_idx, en)
         house = p["house"]
 
+        where = f"the {_ordinal(house)} house ({HOUSE_MEANING[house]})"
         if code == "exalted":
             reading = (f"{en} is exalted in {p['rashi']} — it gives its results "
-                       f"generously here. Matters of house {house} "
-                       f"({HOUSE_MEANING[house]}) are well supported.")
+                       f"generously here, and {where} is well supported.")
         elif code == "debilitated":
             reading = (f"{en} is debilitated in {p['rashi']} — it works below its "
-                       f"natural capacity, so house {house} "
-                       f"({HOUSE_MEANING[house]}) needs conscious effort.")
-        elif code in ("own", "moolatrikona"):
-            reading = (f"{en} sits in its {label.lower()} — comfortable and stable, "
-                       f"strengthening house {house} ({HOUSE_MEANING[house]}).")
+                       f"natural capacity, so {where} needs conscious effort.")
+        elif code == "moolatrikona":
+            reading = (f"{en} sits in its moolatrikona in {p['rashi']} — near its "
+                       f"best working strength, which lifts {where}.")
+        elif code == "own":
+            reading = (f"{en} sits in its own sign {p['rashi']} — comfortable and "
+                       f"stable, strengthening {where}.")
         elif code == "friend":
-            reading = (f"{en} is in a friendly sign — it functions smoothly for "
-                       f"house {house} matters ({HOUSE_MEANING[house]}).")
+            reading = (f"{en} sits in a friendly sign ({p['rashi']}) — it functions "
+                       f"smoothly for {where}.")
         elif code == "enemy":
-            reading = (f"{en} is in an enemy's sign — results for house {house} "
-                       f"({HOUSE_MEANING[house]}) come with friction.")
+            reading = (f"{en} sits in an enemy's sign ({p['rashi']}) — results for "
+                       f"{where} come with friction.")
         else:
-            reading = (f"{en} is in a neutral sign — ordinary, workmanlike results "
-                       f"for house {house} ({HOUSE_MEANING[house]}).")
+            reading = (f"{en} sits in a neutral sign ({p['rashi']}) — ordinary, "
+                       f"workmanlike results for {where}.")
 
         out.append({
             "planet": en,
@@ -564,12 +566,103 @@ _AREAS = [
     ("gains", 11, "Income and gains", "लाभ"),
 ]
 
+# Grammatical fragment per dignity, so the sentence reads properly.
+# ("is own sign (swakshetra) in Makara" was broken English.)
+_DIGNITY_PHRASE = {
+    "exalted": "is exalted",
+    "debilitated": "is debilitated",
+    "moolatrikona": "sits in its moolatrikona",
+    "own": "sits in its own sign",
+    "friend": "sits in a friendly sign",
+    "enemy": "sits in an enemy's sign",
+    "neutral": "sits in a neutral sign",
+}
+
+# Same idea but with the rashi folded in, so a sentence doesn't end up saying
+# "sits in an enemy's sign in Mithuna and sits in the 9th house".
+_DIGNITY_WITH_SIGN = {
+    "exalted": "is exalted in {rashi}",
+    "debilitated": "is debilitated in {rashi}",
+    "moolatrikona": "occupies its moolatrikona in {rashi}",
+    "own": "occupies its own sign {rashi}",
+    "friend": "sits in {rashi}, a friendly sign",
+    "enemy": "sits in {rashi}, an enemy's sign",
+    "neutral": "sits in {rashi}, a neutral sign",
+}
+
+# What each verdict actually MEANS for that specific life area. Without this
+# every area got the same generic sentence, which read like a copy-paste bug
+# whenever one graha lorded two of these houses (e.g. Mars rules both the
+# 2nd and 7th for a Tula lagna).
+_AREA_OUTCOME = {
+    "lagna": {
+        "strong": "your constitution, confidence and sense of direction are well backed — you recover quickly and people read you as sure of yourself",
+        "mixed": "self-assurance arrives in waves, and your direction clarifies in stages rather than all at once",
+        "weak": "identity and direction take their time to settle, and firm up noticeably once you stop measuring yourself against others",
+        "ok": "you carry a steady sense of self — neither dramatic nor fragile",
+    },
+    "wealth": {
+        "strong": "savings accumulate, family resources back you up, and your word carries weight in money matters",
+        "mixed": "income is real but uneven — wealth builds in bursts, and family finances need periodic sorting",
+        "weak": "money is earned the hard way early on, and consolidates properly once spending has structure",
+        "ok": "finances stay ordinary but workable — enough, with care",
+    },
+    "education": {
+        "strong": "study comes naturally, you retain what you learn, and formal qualifications land where you want them",
+        "mixed": "you have a capable mind that needs the right subject — interest, not ability, is the variable",
+        "weak": "formal education runs into obstacles, though self-taught depth often exceeds the certificate",
+        "ok": "academic progress stays steady, without either struggle or distinction",
+    },
+    "marriage": {
+        "strong": "partnership suits you — you choose well, and the relationship itself becomes a source of stability",
+        "mixed": "partnership brings growth through friction, and compatibility matters more here than chemistry",
+        "weak": "marriage asks for patience and usually settles later, with rushing it as the main risk",
+        "ok": "married life runs on ordinary terms — effort in, results out",
+    },
+    "fortune": {
+        "strong": "luck tends to meet you halfway, and elders, teachers and timing work in your favour",
+        "mixed": "fortune turns up unevenly — the breaks come, but rarely when expected",
+        "weak": "little comes by luck, and what you build yourself is what holds",
+        "ok": "you get a fair share of fortune, neither charmed nor unlucky",
+    },
+    "career": {
+        "strong": "professional standing rises steadily, and seniors notice your work without you pushing for it",
+        "mixed": "career moves in steps — stretches of visible progress separated by plateaus",
+        "weak": "professional recognition lags behind actual ability, and arrives later than it should",
+        "ok": "working life stays solid, with progress roughly proportional to effort",
+    },
+    "gains": {
+        "strong": "income flows from several directions, and your network reliably turns into opportunity",
+        "mixed": "gains are genuine but irregular, and the network matters more than the salary",
+        "weak": "returns take longer to arrive than the work deserves, then improve markedly",
+        "ok": "gains stay reasonable and dependable",
+    },
+}
+
+_VERDICT_KEY = {"strong": "strong", "mixed": "mixed",
+                "needs effort": "weak", "workable": "ok"}
+
+
+def _ordinal(n: int) -> str:
+    """1 -> 1st, 2 -> 2nd, 3 -> 3rd, 4 -> 4th, 11 -> 11th ..."""
+    if 11 <= (n % 100) <= 13:
+        return f"{n}th"
+    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }".replace(" ", "")
+
 
 def compute_bhava_phala(kundli: dict, bala: list[dict]) -> list[dict]:
     asc_idx = RASHIS_EN.index(kundli["lagna"]["rashi"])
     planets = {p["name"]: p for p in kundli["planets"]}
     bala_by = {b["planet"]: b for b in bala}
     out = []
+
+    # A graha often rules two of the houses below (Mars rules the 2nd and 7th
+    # for a Tula lagna, Venus the 1st and 8th, and so on). Note those pairs so
+    # the reading can say the two areas are linked, instead of printing the
+    # same sentence twice and looking like a bug.
+    lord_to_areas: dict[str, list[str]] = {}
+    for key, house, title, _ in _AREAS:
+        lord_to_areas.setdefault(_house_lord(asc_idx, house), []).append(title)
 
     for key, house, title, title_hi in _AREAS:
         lord = _house_lord(asc_idx, house)
@@ -582,36 +675,46 @@ def compute_bhava_phala(kundli: dict, bala: list[dict]) -> list[dict]:
 
         if quality in ("exalted", "moolatrikona", "own"):
             verdict = "strong"
-            line = (f"{lord}, lord of your {house}th house, is {b['dignity_label'].lower()} "
-                    f"in {p['rashi']} and sits in house {placed}. This area is well "
-                    f"supported — results come without having to force them.")
         elif quality == "debilitated":
             verdict = "needs effort"
-            line = (f"{lord}, lord of your {house}th house, is debilitated in {p['rashi']} "
-                    f"(house {placed}). This area improves markedly with deliberate effort "
-                    f"and usually matures later rather than early.")
         elif quality == "enemy":
             verdict = "mixed"
-            line = (f"{lord}, lord of your {house}th house, is in an enemy's sign in "
-                    f"{p['rashi']} (house {placed}) — progress here comes in steps, with "
-                    f"friction along the way.")
         else:
             verdict = "workable"
-            line = (f"{lord}, lord of your {house}th house, sits in {p['rashi']} "
-                    f"(house {placed}) in a {b['dignity_label'].lower()}. Ordinary, "
-                    f"steady results in this area.")
 
+        # Sentence 1 — the astrological fact, grammatical and with real ordinals.
+        fact = (f"{lord}, lord of your {_ordinal(house)} house, "
+                f"{_DIGNITY_WITH_SIGN[quality].format(rashi=p['rashi'])}, placed in the "
+                f"{_ordinal(placed)} house ({HOUSE_MEANING[placed]}).")
+
+        # Sentence 2 — what that means for THIS area specifically.
+        outcome = _AREA_OUTCOME[key][_VERDICT_KEY[verdict]]
+        line = f"{fact} In practice, {outcome}."
+
+        # Sentence 3 — placement modifier, phrased per area rather than generically.
         if placed in DUSTHANAS and quality not in ("exalted", "own", "moolatrikona"):
-            line += (f" Placement in house {placed} adds a testing edge — it asks for "
-                     "patience before it gives.")
-        elif placed in KENDRAS or placed in TRIKONAS:
-            line += (f" Placement in house {placed} (a strong house) lifts this further.")
+            line += (f" Sitting in the {_ordinal(placed)} adds a testing edge here — "
+                     "this part of life gives only after it has asked something of you.")
+        elif placed in KENDRAS:
+            line += (f" The {_ordinal(placed)} is a kendra, a pillar house, which gives "
+                     "this area staying power.")
+        elif placed in TRIKONAS:
+            line += (f" The {_ordinal(placed)} is a trikona, a house of merit, which "
+                     "quietly supports this area.")
+
+        # Sentence 4 — only when the same graha also runs another listed area.
+        shared = [t for t in lord_to_areas.get(lord, []) if t != title]
+        if shared:
+            line += (f" Note that {lord} also rules {' and '.join(shared).lower()}, "
+                     f"so these move together in your chart — what lifts one tends "
+                     f"to lift the other.")
 
         out.append({
             "key": key, "house": house, "title": title, "title_hi": title_hi,
             "lord": lord, "lord_hi": PLANET_HI.get(lord, lord),
             "lord_placed_house": placed, "lord_rashi": p["rashi"],
-            "lord_dignity": b["dignity_label"], "verdict": verdict, "reading": line,
+            "lord_dignity": b["dignity_label"], "verdict": verdict,
+            "also_rules": shared, "reading": line,
         })
     return out
 
@@ -639,7 +742,13 @@ def compute_dasha_phala(kundli: dict, bala: list[dict]) -> Optional[dict]:
 
     lords = _lordships(asc_idx, lord_en)
     theme = MAHADASHA_THEME.get(lord_en, "")
-    houses_txt = ", ".join(str(h) for h in lords) if lords else "—"
+    if lords:
+        ords = [_ordinal(h) for h in lords]
+        houses_txt = (ords[0] if len(ords) == 1
+                      else " and ".join([", ".join(ords[:-1]), ords[-1]]))
+        houses_txt = f"the {houses_txt} house" + ("s" if len(ords) > 1 else "")
+    else:
+        houses_txt = "no house (Rahu and Ketu own none)"
 
     if b["dignity"] in ("exalted", "own", "moolatrikona"):
         tone = ("This is a supportive period. The dasha lord is strong, so its natural "
@@ -655,10 +764,10 @@ def compute_dasha_phala(kundli: dict, bala: list[dict]) -> Optional[dict]:
                 "Outcomes follow effort fairly directly.")
 
     reading = (
-        f"You are running the {lord_en} Mahadasha. {lord_en} is placed in {p['rashi']} "
-        f"in house {p['house']} ({HOUSE_MEANING[p['house']]}) and is "
-        f"{b['dignity_label'].lower()}. It lords house(s) {houses_txt}, so those matters "
-        f"come to the front during this period. Themes to expect: {theme}. {tone}"
+        f"You are running the {lord_en} Mahadasha. {lord_en} {_DIGNITY_PHRASE[b['dignity']]} "
+        f"in {p['rashi']}, placed in the {_ordinal(p['house'])} house "
+        f"({HOUSE_MEANING[p['house']]}). It rules {houses_txt}, so those matters come to "
+        f"the front during this period. Themes to expect: {theme}. {tone}"
     )
 
     return {
@@ -696,12 +805,13 @@ def compute_phaladesh(kundli: dict) -> dict:
         f"Lagna is {kundli['lagna']['rashi']} with {kundli['lagna']['rashi_lord']} as "
         f"its lord; the Moon is in {kundli['rashi']['name']}, "
         f"{kundli['janma_nakshatra']['name']} nakshatra. "
-        f"The strongest graha in this chart is {strongest['planet']} "
-        f"({strongest['dignity_label'].lower()}, house {strongest['house']}), and the one "
-        f"needing most support is {weakest['planet']} "
-        f"({weakest['dignity_label'].lower()}, house {weakest['house']}). "
-        + (f"{len(benefic_yogas)} favourable yoga(s) are present"
-           f"{': ' + ', '.join(y['name'] for y in benefic_yogas) if benefic_yogas else ''}. "
+        f"The strongest graha in this chart is {strongest['planet']}, which "
+        f"{_DIGNITY_PHRASE[strongest['dignity']]} in the {_ordinal(strongest['house'])} "
+        f"house; the one needing most support is {weakest['planet']}, which "
+        f"{_DIGNITY_PHRASE[weakest['dignity']]} in the {_ordinal(weakest['house'])} house. "
+        + ((f"{len(benefic_yogas)} favourable yoga"
+            f"{'s are' if len(benefic_yogas) != 1 else ' is'} present: "
+            + ", ".join(y["name"] for y in benefic_yogas) + ". ")
            if benefic_yogas else "No major classical raja yoga is formed. ")
         + (f"Active doshas: {', '.join(d['name'] for d in active_doshas)}."
            if active_doshas else "No major dosha is active.")

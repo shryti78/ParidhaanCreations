@@ -368,24 +368,40 @@ async def track_by_awb(awb_number: str):
 
 def _verify_shiprocket_webhook(request: Request) -> bool:
     """
-    Verify Shiprocket's webhook token (sent as the x-api-key header).
+    Verify Shiprocket's webhook token.
 
     Unverified, this endpoint lets anyone post status updates for any AWB —
     marking an order "delivered" to frustrate a refund claim, or firing
     Telegram messages at customers. Fails closed when the token is unset.
+
+    The token is read from the x-api-key header (Shiprocket's "Auth Token
+    Type" setting) and, failing that, from a `t` query parameter. The query
+    form exists because Shiprocket validates the endpoint when the webhook is
+    saved, and that probe does not always carry the configured header; putting
+    the secret in the URL keeps the check meaningful in that case. A URL lands
+    in access logs, so prefer the header whenever the dashboard allows it.
     """
     expected = os.environ.get("SHIPROCKET_WEBHOOK_TOKEN", "")
     if not expected:
         logging.error(
             "SHIPROCKET_WEBHOOK_TOKEN is not set — rejecting webhook. Set it to "
-            "the token configured in Shiprocket > Settings > API > Webhooks."
+            "the token configured in Shiprocket > Settings > Additional "
+            "Settings > Webhooks."
         )
         return False
-    received = request.headers.get("x-api-key") or ""
+
     import hmac as _hmac
-    return _hmac.compare_digest(expected, received)
+    for received in (request.headers.get("x-api-key"),
+                     request.headers.get("x-api-key".title()),
+                     request.query_params.get("t")):
+        if received and _hmac.compare_digest(expected, received):
+            return True
+    return False
 
 
+# Shiprocket refuses a webhook URL containing "shiprocket", "kartrocket", "sr"
+# or "kr", which rules out this router's own /shiprocket/... path. The same
+# handler is therefore also mounted under /logistics (see alias_router below).
 @router.post("/webhook")
 async def shiprocket_webhook(request: Request):
     """Webhook for Shiprocket status updates"""
@@ -531,3 +547,18 @@ async def get_all_shipments(
     total = await db.shipments.count_documents({})
     
     return {"shipments": shipments, "total": total}
+
+
+# ===================== Keyword-safe alias =====================
+# Shiprocket rejects a webhook URL that contains "shiprocket" (and "kartrocket",
+# "sr", "kr"), so https://<api>/api/shiprocket/webhook cannot be saved in their
+# dashboard. This exposes the identical handler at /api/logistics/webhook.
+# Both paths stay live; the original keeps working for anything already
+# pointed at it.
+alias_router = APIRouter(prefix="/logistics", tags=["Shipping"])
+
+
+@alias_router.post("/webhook")
+async def shiprocket_webhook_alias(request: Request):
+    """Alias of /shiprocket/webhook for dashboards that reject the word."""
+    return await shiprocket_webhook(request)

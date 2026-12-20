@@ -25,6 +25,7 @@ from routers import (
     orders_router, support_router, payments_router, media_router,
     admin_router, settings_router, banners_router, coupons_router,
     wishlist_router, reviews_router, collections_router, shipping_router,
+    shipping_alias_router,
     uploads_router, invoices_router, backup_router, telegram_router,
     admin_insights_router
 )
@@ -227,6 +228,9 @@ app.include_router(wishlist_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
 app.include_router(collections_router, prefix="/api")
 app.include_router(shipping_router, prefix="/api")
+# Same handler, keyword-safe path: Shiprocket will not accept a webhook
+# URL containing "shiprocket".
+app.include_router(shipping_alias_router, prefix="/api")
 app.include_router(uploads_router, prefix="/api")
 app.include_router(invoices_router, prefix="/api")
 app.include_router(backup_router, prefix="/api")

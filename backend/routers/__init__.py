@@ -17,6 +17,7 @@ from .wishlist import router as wishlist_router
 from .reviews import router as reviews_router
 from .collections import router as collections_router
 from .shipping import router as shipping_router
+from .shipping import alias_router as shipping_alias_router
 from .uploads import router as uploads_router
 from .invoices import router as invoices_router
 from .backup import router as backup_router
@@ -40,6 +41,7 @@ __all__ = [
     "reviews_router",
     "collections_router",
     "shipping_router",
+    "shipping_alias_router",
     "uploads_router",
     "invoices_router",
     "backup_router",

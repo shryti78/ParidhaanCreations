@@ -237,6 +237,111 @@ def _verify_webhook_signature(raw_body: bytes, signature: Optional[str]) -> bool
     return hmac.compare_digest(expected, signature)
 
 
+def _note(entity: dict, key: str):
+    """
+    Read a key out of a Razorpay entity's `notes`.
+
+    Razorpay sends `notes` as an empty LIST when there are none, not an empty
+    object, so entity.get("notes", {}).get(key) raises AttributeError on those
+    payloads and the whole handler falls into the except block silently.
+    """
+    notes = (entity or {}).get("notes")
+    if isinstance(notes, dict):
+        return notes.get(key)
+    return None
+
+
+async def _find_order(payment_entity: dict, refund_entity: dict = None):
+    """
+    Locate our order for a webhook, most reliable source first.
+
+    A refund raised from the Razorpay dashboard carries none of our notes, so
+    the payment id we stored at verify time is the dependable link.
+    """
+    refund_entity = refund_entity or {}
+
+    for oid in (_note(refund_entity, "order_id"), _note(payment_entity, "order_id")):
+        if oid:
+            order = await db.orders.find_one({"order_id": oid}, {"_id": 0})
+            if order:
+                return order
+
+    pay_id = refund_entity.get("payment_id") or payment_entity.get("id")
+    if pay_id:
+        order = await db.orders.find_one({"razorpay_payment_id": pay_id}, {"_id": 0})
+        if order:
+            return order
+
+    rzp_order_id = payment_entity.get("order_id")
+    if rzp_order_id:
+        order = await db.orders.find_one({"razorpay_order_id": rzp_order_id}, {"_id": 0})
+        if order:
+            return order
+
+    return None
+
+
+async def _record_refund(order: dict, refund: dict, payment: dict) -> bool:
+    """
+    Attach a refund to the order and recompute how much has come back.
+
+    The push is conditional on the refund id being absent, which makes it
+    atomic: Razorpay retries webhooks, and refund.created is followed by
+    refund.processed for the same refund id.
+
+    Stock is deliberately NOT returned here. Money going back does not mean the
+    goods are back on the shelf — for a return the parcel arrives days later,
+    and that is what the support return flow tracks.
+    """
+    refund_id = refund.get("id")
+    if not refund_id:
+        return False
+
+    order_id = order["order_id"]
+    entry = {
+        "refund_id": refund_id,
+        "amount": int(refund.get("amount") or 0),
+        "status": refund.get("status"),
+        "speed": refund.get("speed_processed"),
+        "payment_id": refund.get("payment_id"),
+        # An auto-refund means Razorpay returned a payment it never captured,
+        # so the order was never genuinely paid.
+        "auto_refund": payment.get("captured") is False,
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    pushed = await db.orders.update_one(
+        {"order_id": order_id, "refunds.refund_id": {"$ne": refund_id}},
+        {"$push": {"refunds": entry}}
+    )
+    if pushed.modified_count != 1:
+        # Already recorded; only refresh this refund's status (created → processed).
+        await db.orders.update_one(
+            {"order_id": order_id, "refunds.refund_id": refund_id},
+            {"$set": {"refunds.$.status": refund.get("status"),
+                      "refunds.$.speed": refund.get("speed_processed")}}
+        )
+
+    # Recompute from what is stored, counting only refunds that completed.
+    fresh = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
+    processed = [r for r in (fresh.get("refunds") or [])
+                 if r.get("status") == "processed"]
+    refunded_paise = sum(int(r.get("amount") or 0) for r in processed)
+    total_paise = int(round(float(fresh.get("total_amount") or 0) * 100))
+
+    fields = {"refunded_amount": refunded_paise,
+              "updated_at": datetime.now(timezone.utc).isoformat()}
+    if refunded_paise > 0:
+        if total_paise and refunded_paise >= total_paise:
+            fields["payment_status"] = "refunded"
+            fields["status"] = "refunded"
+        else:
+            fields["payment_status"] = "partially_refunded"
+
+    await db.orders.update_one({"order_id": order_id}, {"$set": fields})
+    return pushed.modified_count == 1
+
+
 @router.post("/razorpay/webhook")
 async def razorpay_webhook(request: Request):
     """
@@ -260,7 +365,7 @@ async def razorpay_webhook(request: Request):
 
         if event == "payment.captured":
             payment = payload.get("payload", {}).get("payment", {}).get("entity", {})
-            order_id = payment.get("notes", {}).get("order_id")
+            order_id = _note(payment, "order_id")
 
             if order_id:
                 first_time = await _mark_paid_once(
@@ -289,7 +394,67 @@ async def razorpay_webhook(request: Request):
                         await _notify_telegram_order_confirmed(order)
                     await _decrement_stock(order)
 
+        elif event == "payment.failed":
+            payment = payload.get("payload", {}).get("payment", {}).get("entity", {})
+            order = await _find_order(payment)
+
+            if order:
+                # Guard on not-paid: webhooks can arrive out of order, and a
+                # late failure for an earlier attempt must not un-pay an order
+                # the customer went on to pay successfully.
+                await db.orders.update_one(
+                    {"order_id": order["order_id"], "payment_status": {"$ne": "paid"}},
+                    {"$set": {
+                        "payment_status": "failed",
+                        "status": "failed",
+                        "payment_error": {
+                            "code": payment.get("error_code"),
+                            "description": payment.get("error_description"),
+                            "reason": payment.get("error_reason"),
+                            "source": payment.get("error_source"),
+                            "step": payment.get("error_step"),
+                            "method": payment.get("method"),
+                            "payment_id": payment.get("id"),
+                            "at": datetime.now(timezone.utc).isoformat(),
+                        },
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }}
+                )
+                # Stock is untouched: a failed payment never decremented it.
+            else:
+                logging.warning("payment.failed for an unknown order: payment %s",
+                                payment.get("id"))
+
+        elif event in ("refund.created", "refund.processed", "refund.failed"):
+            refund = payload.get("payload", {}).get("refund", {}).get("entity", {})
+            payment = payload.get("payload", {}).get("payment", {}).get("entity", {})
+            order = await _find_order(payment, refund)
+
+            if not order:
+                logging.warning("%s for an unknown order: refund %s, payment %s",
+                                event, refund.get("id"), refund.get("payment_id"))
+            elif event == "refund.failed":
+                # Record it so the refund shows up in admin as needing a retry,
+                # but leave payment_status alone — no money moved.
+                await db.orders.update_one(
+                    {"order_id": order["order_id"],
+                     "refunds.refund_id": {"$ne": refund.get("id")}},
+                    {"$push": {"refunds": {
+                        "refund_id": refund.get("id"),
+                        "amount": int(refund.get("amount") or 0),
+                        "status": "failed",
+                        "payment_id": refund.get("payment_id"),
+                        "recorded_at": datetime.now(timezone.utc).isoformat(),
+                    }}}
+                )
+                logging.error("Refund %s FAILED for order %s — needs a manual retry",
+                              refund.get("id"), order["order_id"])
+            else:
+                await _record_refund(order, refund, payment)
+
         return {"status": "ok"}
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Webhook error: {str(e)}")
         return {"status": "error"}

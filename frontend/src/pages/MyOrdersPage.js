@@ -32,6 +32,39 @@ export default function MyOrdersPage() {
 
   const getStatusConfig = (status, paymentStatus) => {
     // First check payment status
+    if (paymentStatus === "refunded") {
+      return {
+        icon: RefreshCw,
+        color: "text-slate-600",
+        bgColor: "bg-slate-50",
+        borderColor: "border-slate-200",
+        badgeColor: "bg-slate-100 text-slate-700",
+        label: "Refunded"
+      };
+    }
+
+    if (paymentStatus === "partially_refunded") {
+      return {
+        icon: RefreshCw,
+        color: "text-slate-600",
+        bgColor: "bg-slate-50",
+        borderColor: "border-slate-200",
+        badgeColor: "bg-slate-100 text-slate-700",
+        label: "Partially Refunded"
+      };
+    }
+
+    if (paymentStatus === "failed") {
+      return {
+        icon: XCircle,
+        color: "text-red-600",
+        bgColor: "bg-red-50",
+        borderColor: "border-red-200",
+        badgeColor: "bg-red-100 text-red-700",
+        label: "Payment Failed"
+      };
+    }
+
     if (paymentStatus === "pending") {
       return {
         icon: AlertCircle,
@@ -107,6 +140,22 @@ export default function MyOrdersPage() {
         borderColor: "border-red-200",
         badgeColor: "bg-red-100 text-red-700",
         label: "Cancelled"
+      },
+      refunded: {
+        icon: RefreshCw,
+        color: "text-slate-600",
+        bgColor: "bg-slate-50",
+        borderColor: "border-slate-200",
+        badgeColor: "bg-slate-100 text-slate-700",
+        label: "Refunded"
+      },
+      failed: {
+        icon: XCircle,
+        color: "text-red-600",
+        bgColor: "bg-red-50",
+        borderColor: "border-red-200",
+        badgeColor: "bg-red-100 text-red-700",
+        label: "Payment Failed"
       }
     };
     return configs[status] || configs.pending;

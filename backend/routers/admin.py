@@ -447,3 +447,128 @@ async def get_abandoned_cart_stats(
         "total_value": total_value,
         "recovered": await db.cart.count_documents({"recovered": True})
     }
+
+
+# ============ INTEGRATION HEALTH ============
+
+@router.get("/integration-health")
+async def integration_health(
+    authorization: Optional[str] = Header(None),
+    session_token: Optional[str] = Cookie(None)
+):
+    """
+    Read-only health check for Razorpay and Shiprocket.
+
+    Confirms credentials actually authenticate against each provider without
+    creating an order, charging a card, or booking a pickup. Reports which
+    environment variables are present (never their values) and, for Razorpay,
+    whether the keys are test or live.
+    """
+    import os as _os
+
+    report = {"checked_at": datetime.now(timezone.utc).isoformat()}
+
+    # ---------- Razorpay ----------
+    rzp = {"configured": False, "mode": None, "auth": None, "webhook_secret_set": False,
+           "missing_env": [], "detail": None}
+    key_id = _os.environ.get("RAZORPAY_KEY_ID", "")
+    key_secret = _os.environ.get("RAZORPAY_KEY_SECRET", "")
+    for name, val in (("RAZORPAY_KEY_ID", key_id),
+                      ("RAZORPAY_KEY_SECRET", key_secret),
+                      ("RAZORPAY_WEBHOOK_SECRET", _os.environ.get("RAZORPAY_WEBHOOK_SECRET", ""))):
+        if not val:
+            rzp["missing_env"].append(name)
+    rzp["webhook_secret_set"] = bool(_os.environ.get("RAZORPAY_WEBHOOK_SECRET"))
+
+    if key_id and key_secret:
+        rzp["configured"] = True
+        rzp["mode"] = ("live" if key_id.startswith("rzp_live_")
+                       else "test" if key_id.startswith("rzp_test_")
+                       else "unknown")
+        try:
+            # Listing one existing order is a read — it creates nothing.
+            import razorpay as _razorpay
+            client = _razorpay.Client(auth=(key_id, key_secret))
+            client.order.all({"count": 1})
+            rzp["auth"] = "ok"
+        except Exception as e:
+            rzp["auth"] = "failed"
+            rzp["detail"] = str(e)[:300]
+    report["razorpay"] = rzp
+
+    # ---------- Shiprocket ----------
+    sr = {"configured": False, "auth": None, "pickup_locations": None,
+          "webhook_token_set": bool(_os.environ.get("SHIPROCKET_WEBHOOK_TOKEN")),
+          "missing_env": [], "detail": None}
+    for name in ("SHIPROCKET_EMAIL", "SHIPROCKET_PASSWORD", "SHIPROCKET_WEBHOOK_TOKEN"):
+        if not _os.environ.get(name):
+            sr["missing_env"].append(name)
+
+    if _os.environ.get("SHIPROCKET_EMAIL") and _os.environ.get("SHIPROCKET_PASSWORD"):
+        sr["configured"] = True
+        try:
+            import aiohttp
+            from shiprocket_service import ShiprocketAuth
+            headers = await ShiprocketAuth.get_headers()
+            sr["auth"] = "ok"
+            # Pickup locations is a GET — no shipment is booked.
+            base = _os.environ.get("SHIPROCKET_API_URL",
+                                   "https://apiv2.shiprocket.in/v1/external")
+            async with aiohttp.ClientSession() as sess:
+                async with sess.get(f"{base}/settings/company/pickup",
+                                    headers=headers, timeout=20) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        addrs = (data.get("data") or {}).get("shipping_address") or []
+                        sr["pickup_locations"] = [
+                            {"nickname": a.get("pickup_location"),
+                             "city": a.get("city"),
+                             "pin": a.get("pin_code"),
+                             "verified": bool(a.get("is_primary_location") or a.get("status"))}
+                            for a in addrs
+                        ]
+                    else:
+                        sr["detail"] = f"pickup lookup returned HTTP {resp.status}"
+        except Exception as e:
+            sr["auth"] = "failed"
+            sr["detail"] = str(e)[:300]
+    report["shiprocket"] = sr
+
+    # ---------- Readiness ----------
+    # Blockers stop orders or shipments. Warnings are things switched off that
+    # the store can trade without, kept separate so the check does not cry wolf.
+    blockers, warnings = [], []
+
+    if not rzp["configured"]:
+        blockers.append("Razorpay keys are not set — customers cannot pay")
+    elif rzp["auth"] == "failed":
+        blockers.append("Razorpay keys are set but do not authenticate")
+    if rzp["configured"] and not rzp["webhook_secret_set"]:
+        # The Telegram payment-link flow is confirmed only by webhook, so a
+        # missing secret silently strands those orders in pending.
+        blockers.append(
+            "RAZORPAY_WEBHOOK_SECRET is not set — webhooks are rejected, so "
+            "Telegram payment-link orders will never confirm")
+
+    if not sr["configured"]:
+        blockers.append("Shiprocket credentials are not set — orders cannot be shipped")
+    elif sr["auth"] == "failed":
+        blockers.append("Shiprocket credentials are set but do not authenticate")
+    if sr.get("pickup_locations") == []:
+        blockers.append("Shiprocket has no pickup location configured")
+
+    if sr["configured"] and not sr["webhook_token_set"]:
+        # Only matters once a webhook is actually configured in the Shiprocket
+        # dashboard. Until then nothing calls the endpoint. Customer tracking
+        # polls Shiprocket live either way; what is missing is Telegram
+        # shipment updates and a fresh status in the database.
+        warnings.append(
+            "SHIPROCKET_WEBHOOK_TOKEN is not set — status webhooks are "
+            "rejected. Harmless if no webhook is configured in Shiprocket; "
+            "Telegram shipment updates will not fire and stored shipment "
+            "status will go stale. Customer tracking is unaffected.")
+
+    report["ready"] = not blockers
+    report["blockers"] = blockers
+    report["warnings"] = warnings
+    return report

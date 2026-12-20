@@ -366,9 +366,32 @@ async def track_by_awb(awb_number: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+def _verify_shiprocket_webhook(request: Request) -> bool:
+    """
+    Verify Shiprocket's webhook token (sent as the x-api-key header).
+
+    Unverified, this endpoint lets anyone post status updates for any AWB —
+    marking an order "delivered" to frustrate a refund claim, or firing
+    Telegram messages at customers. Fails closed when the token is unset.
+    """
+    expected = os.environ.get("SHIPROCKET_WEBHOOK_TOKEN", "")
+    if not expected:
+        logging.error(
+            "SHIPROCKET_WEBHOOK_TOKEN is not set — rejecting webhook. Set it to "
+            "the token configured in Shiprocket > Settings > API > Webhooks."
+        )
+        return False
+    received = request.headers.get("x-api-key") or ""
+    import hmac as _hmac
+    return _hmac.compare_digest(expected, received)
+
+
 @router.post("/webhook")
 async def shiprocket_webhook(request: Request):
     """Webhook for Shiprocket status updates"""
+    if not _verify_shiprocket_webhook(request):
+        logging.warning("Rejected Shiprocket webhook with an invalid token")
+        raise HTTPException(status_code=401, detail="Invalid webhook token")
     try:
         body = await request.json()
         

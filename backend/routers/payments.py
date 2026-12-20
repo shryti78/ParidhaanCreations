@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import os
 import hmac
 import hashlib
+import json
 import razorpay
 import logging
 
@@ -100,18 +101,41 @@ async def verify_razorpay_payment(
     if not user:
         raise HTTPException(status_code=401, detail="Authentication required")
     
-    # Verify signature
+    order = await db.orders.find_one({"order_id": data.order_id})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Ownership. /create checks this; /verify did not, so a signed-in user
+    # could act on somebody else's order id.
+    if order.get("user_id") != user.user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Bind the Razorpay order to THIS order. A signature only proves the
+    # payment belongs to that razorpay_order_id — not that the razorpay order
+    # belongs to our order. Without this check a customer could pay a cheap
+    # order, then replay that valid (order, payment, signature) triple against
+    # an expensive unpaid order and have it marked paid.
+    expected_rzp_order = order.get("razorpay_order_id")
+    if not expected_rzp_order or not hmac.compare_digest(
+        str(expected_rzp_order), str(data.razorpay_order_id)
+    ):
+        logging.warning(
+            "Razorpay order mismatch on %s: order has %s, request sent %s",
+            data.order_id, expected_rzp_order, data.razorpay_order_id,
+        )
+        raise HTTPException(status_code=400, detail="Payment verification failed")
+
+    # Verify signature (constant-time — a plain != leaks timing information).
     key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
     message = f"{data.razorpay_order_id}|{data.razorpay_payment_id}"
-    
+
     expected_signature = hmac.new(
         key_secret.encode(),
         message.encode(),
         hashlib.sha256
     ).hexdigest()
-    
-    if expected_signature != data.razorpay_signature:
-        # Update order as failed
+
+    if not hmac.compare_digest(expected_signature, data.razorpay_signature or ""):
         await db.orders.update_one(
             {"order_id": data.order_id},
             {"$set": {
@@ -120,10 +144,35 @@ async def verify_razorpay_payment(
             }}
         )
         raise HTTPException(status_code=400, detail="Payment verification failed")
-    
-    # Payment successful
-    await db.orders.update_one(
-        {"order_id": data.order_id},
+
+    # Confirm Razorpay actually captured the full amount. The signature says
+    # the payment is genuine, not that it was for the right sum.
+    if razorpay_client:
+        try:
+            payment = razorpay_client.payment.fetch(data.razorpay_payment_id)
+            paid_paise = int(payment.get("amount") or 0)
+            due_paise = int(round(float(order.get("total_amount") or 0) * 100))
+            if payment.get("status") not in ("captured", "authorized"):
+                raise HTTPException(status_code=400,
+                                    detail="Payment not captured")
+            if paid_paise < due_paise:
+                logging.warning("Underpayment on %s: paid %s, due %s",
+                                data.order_id, paid_paise, due_paise)
+                raise HTTPException(status_code=400,
+                                    detail="Paid amount does not match the order")
+        except HTTPException:
+            raise
+        except Exception as e:
+            # A fetch failure should not strand a genuine payment; the signature
+            # and order binding above already passed.
+            logging.error("Razorpay payment fetch failed for %s: %s",
+                          data.razorpay_payment_id, e)
+
+    # Mark paid. Conditional on not already being paid, so a repeated call
+    # cannot run the stock decrement twice (the webhook can fire for the same
+    # payment, and the browser can retry this request).
+    result = await db.orders.update_one(
+        {"order_id": data.order_id, "payment_status": {"$ne": "paid"}},
         {"$set": {
             "payment_status": "paid",
             "razorpay_payment_id": data.razorpay_payment_id,
@@ -131,17 +180,62 @@ async def verify_razorpay_payment(
             "updated_at": datetime.now(timezone.utc).isoformat()
         }}
     )
-    
-    # Update product stock
-    order = await db.orders.find_one({"order_id": data.order_id})
-    if order:
-        for item in order.get("items", []):
-            await db.products.update_one(
-                {"product_id": item["product_id"]},
-                {"$inc": {"stock": -item.get("quantity", 1)}}
-            )
-    
+
+    if result.modified_count == 1:
+        await _decrement_stock(order)
+
     return {"message": "Payment verified successfully", "status": "success"}
+
+async def _decrement_stock(order: dict) -> None:
+    """Reduce stock for each line item. Call only on the paid transition."""
+    for item in (order or {}).get("items", []):
+        await db.products.update_one(
+            {"product_id": item["product_id"]},
+            {"$inc": {"stock": -item.get("quantity", 1)}}
+        )
+
+
+async def _mark_paid_once(order_id: str, fields: dict) -> bool:
+    """
+    Flip an order to paid exactly once.
+
+    Returns True only for the call that actually performed the transition, so
+    the caller knows whether to run side effects (stock, notifications). The
+    website verify callback and the webhook both fire for the same payment, and
+    Razorpay retries webhooks, so this has to be atomic rather than a
+    read-then-write.
+    """
+    result = await db.orders.update_one(
+        {"order_id": order_id, "payment_status": {"$ne": "paid"}},
+        {"$set": {**fields,
+                  "payment_status": "paid",
+                  "status": "confirmed",
+                  "updated_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    return result.modified_count == 1
+
+
+def _verify_webhook_signature(raw_body: bytes, signature: Optional[str]) -> bool:
+    """
+    Verify Razorpay's X-Razorpay-Signature over the RAW request body.
+
+    Without this the endpoint takes any JSON from the internet and marks the
+    named order paid — a complete payment bypass. Fails closed: with no secret
+    configured nothing is accepted, because accepting unsigned webhooks is the
+    bug being fixed.
+    """
+    secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+    if not secret:
+        logging.error(
+            "RAZORPAY_WEBHOOK_SECRET is not set — rejecting webhook. Set it to "
+            "the secret configured on the Razorpay dashboard webhook."
+        )
+        return False
+    if not signature:
+        return False
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
 
 @router.post("/razorpay/webhook")
 async def razorpay_webhook(request: Request):
@@ -153,8 +247,15 @@ async def razorpay_webhook(request: Request):
       - payment_link.paid   → Telegram-bot orders (payment link flow);
                               also notifies the user in Telegram chat
     """
+    # Read the raw body first — the signature is computed over the exact bytes
+    # Razorpay sent, so re-serialising the parsed JSON would not match.
+    raw = await request.body()
+    if not _verify_webhook_signature(raw, request.headers.get("x-razorpay-signature")):
+        logging.warning("Rejected Razorpay webhook with an invalid signature")
+        raise HTTPException(status_code=400, detail="Invalid signature")
+
     try:
-        payload = await request.json()
+        payload = json.loads(raw)
         event = payload.get("event")
 
         if event == "payment.captured":
@@ -162,15 +263,11 @@ async def razorpay_webhook(request: Request):
             order_id = payment.get("notes", {}).get("order_id")
 
             if order_id:
-                await db.orders.update_one(
-                    {"order_id": order_id},
-                    {"$set": {
-                        "payment_status": "paid",
-                        "razorpay_payment_id": payment.get("id"),
-                        "status": "confirmed",
-                        "updated_at": datetime.now(timezone.utc).isoformat()
-                    }}
-                )
+                first_time = await _mark_paid_once(
+                    order_id, {"razorpay_payment_id": payment.get("id")})
+                if first_time:
+                    order = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
+                    await _decrement_stock(order)
 
         elif event == "payment_link.paid":
             # Telegram bot flow — Razorpay Payment Link was fully paid.
@@ -179,31 +276,18 @@ async def razorpay_webhook(request: Request):
             order_id = pl.get("reference_id") or pl.get("notes", {}).get("order_id")
 
             if order_id:
-                # Mark the order paid + confirmed
-                await db.orders.update_one(
-                    {"order_id": order_id},
-                    {"$set": {
-                        "payment_status": "paid",
-                        "razorpay_payment_id": payment.get("id") if payment else None,
-                        "razorpay_payment_link_id": pl.get("id"),
-                        "status": "confirmed",
-                        "updated_at": datetime.now(timezone.utc).isoformat(),
-                    }}
-                )
+                first_time = await _mark_paid_once(order_id, {
+                    "razorpay_payment_id": payment.get("id") if payment else None,
+                    "razorpay_payment_link_id": pl.get("id"),
+                })
 
-                # Fetch the order to see if it was a Telegram order; if so,
-                # push a confirmation message into the user's Telegram chat.
-                order = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
-                if order and order.get("source") == "telegram" and order.get("telegram_chat_id"):
-                    await _notify_telegram_order_confirmed(order)
-
-                # Decrement stock exactly as the website verify flow does
-                if order:
-                    for item in order.get("items", []):
-                        await db.products.update_one(
-                            {"product_id": item["product_id"]},
-                            {"$inc": {"stock": -item.get("quantity", 1)}}
-                        )
+                # Side effects only on the real transition — Razorpay retries
+                # webhooks, and a retry must not re-notify or re-decrement.
+                if first_time:
+                    order = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
+                    if order and order.get("source") == "telegram" and order.get("telegram_chat_id"):
+                        await _notify_telegram_order_confirmed(order)
+                    await _decrement_stock(order)
 
         return {"status": "ok"}
     except Exception as e:

@@ -535,22 +535,40 @@ async def integration_health(
     report["shiprocket"] = sr
 
     # ---------- Readiness ----------
-    blockers = []
+    # Blockers stop orders or shipments. Warnings are things switched off that
+    # the store can trade without, kept separate so the check does not cry wolf.
+    blockers, warnings = [], []
+
     if not rzp["configured"]:
-        blockers.append("Razorpay keys are not set")
+        blockers.append("Razorpay keys are not set — customers cannot pay")
     elif rzp["auth"] == "failed":
         blockers.append("Razorpay keys are set but do not authenticate")
-    if not rzp["webhook_secret_set"]:
-        blockers.append("RAZORPAY_WEBHOOK_SECRET is not set — webhooks will be rejected")
+    if rzp["configured"] and not rzp["webhook_secret_set"]:
+        # The Telegram payment-link flow is confirmed only by webhook, so a
+        # missing secret silently strands those orders in pending.
+        blockers.append(
+            "RAZORPAY_WEBHOOK_SECRET is not set — webhooks are rejected, so "
+            "Telegram payment-link orders will never confirm")
+
     if not sr["configured"]:
-        blockers.append("Shiprocket credentials are not set")
+        blockers.append("Shiprocket credentials are not set — orders cannot be shipped")
     elif sr["auth"] == "failed":
         blockers.append("Shiprocket credentials are set but do not authenticate")
-    if not sr["webhook_token_set"]:
-        blockers.append("SHIPROCKET_WEBHOOK_TOKEN is not set — status webhooks will be rejected")
     if sr.get("pickup_locations") == []:
         blockers.append("Shiprocket has no pickup location configured")
 
+    if sr["configured"] and not sr["webhook_token_set"]:
+        # Only matters once a webhook is actually configured in the Shiprocket
+        # dashboard. Until then nothing calls the endpoint. Customer tracking
+        # polls Shiprocket live either way; what is missing is Telegram
+        # shipment updates and a fresh status in the database.
+        warnings.append(
+            "SHIPROCKET_WEBHOOK_TOKEN is not set — status webhooks are "
+            "rejected. Harmless if no webhook is configured in Shiprocket; "
+            "Telegram shipment updates will not fire and stored shipment "
+            "status will go stale. Customer tracking is unaffected.")
+
     report["ready"] = not blockers
     report["blockers"] = blockers
+    report["warnings"] = warnings
     return report
